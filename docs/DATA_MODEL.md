@@ -19,6 +19,14 @@ conda run --name media-quotes-py312 python -m alembic current
 The initial migration is `0001_quote_persistence`. Run migration experiments
 against a disposable PostgreSQL database.
 
+The persistence integration test writes synthetic fixture records. Set
+`MQI_TEST_DATABASE_URL` to the connection URL of a **disposable database**
+after migrating it, then run:
+
+```powershell
+conda run --name media-quotes-py312 python -m pytest -q tests/integration/test_quote_store.py
+```
+
 ## Records and relationships
 
 | Record | Fields and relationships |
