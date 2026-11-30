@@ -16,6 +16,8 @@
 - Infrastructure modules handle source-specific parsing, database access,
   and LLM providers.
 
+  The API and data pipeline share one Python package and run through separate entry points. The API serves persisted results from PostgreSQL, and a scheduled job runs the pipeline independently.
+
 ## Quote verification boundary
 
 An LLM may propose a candidate quote or assess its relevance. The pipeline
