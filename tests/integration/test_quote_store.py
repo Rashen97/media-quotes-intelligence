@@ -20,6 +20,10 @@ def test_persists_quote_and_reads_its_verification_history() -> None:
         read_quote_history,
         record_quote_check,
     )
+    from media_quotes_intelligence.infrastructure.report_decision_store import (
+        read_report_decision_history,
+        record_report_decision,
+    )
 
     fixture = Path(__file__).resolve().parents[1] / "fixtures" / "bbc_article.html"
     parsed = parse_bbc_article(fixture.read_text(encoding="utf-8"))
@@ -69,5 +73,28 @@ def test_persists_quote_and_reads_its_verification_history() -> None:
             ("accepted", None),
             ("rejected", "no_exact_match"),
         ]
+
+        first_decision = record_report_decision(
+            engine, quote_id, category="International Support", superseded=False,
+            reason="Matches the current assessment.", decided_by="fixture reviewer",
+        )
+        second_decision = record_report_decision(
+            engine, quote_id, category="Peace Initiatives", superseded=True,
+            reason="A later statement superseded the quote.", decided_by="fixture reviewer",
+        )
+        current, previous = read_report_decision_history(engine, quote_id)
+        assert (current["id"], previous["id"]) == (second_decision, first_decision)
+        assert current["category"] == "Peace Initiatives"
+        assert current["superseded"] is True
+        assert current["reason"] == "A later statement superseded the quote."
+        assert current["decided_by"] == "fixture reviewer"
+        assert current["decided_at"].utcoffset() is not None
+        assert previous["category"] == "International Support"
+        assert previous["superseded"] is False
+        with pytest.raises(ValueError, match="No verified quote"):
+            record_report_decision(
+                engine, 2**63 - 1, category="International Support", superseded=False,
+                reason="Fixture.", decided_by="fixture reviewer",
+            )
     finally:
         engine.dispose()

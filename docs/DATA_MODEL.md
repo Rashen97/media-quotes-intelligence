@@ -16,8 +16,9 @@ conda run --name media-quotes-py312 python -m alembic upgrade head
 conda run --name media-quotes-py312 python -m alembic current
 ```
 
-The initial migration is `0001_quote_persistence`. Run migration experiments
-against a disposable PostgreSQL database.
+The initial migration is `0001_quote_persistence`. Migration
+`0002_quote_report_decisions` adds report decision history. Run migration
+experiments against a disposable PostgreSQL database.
 
 The persistence integration test writes synthetic fixture records. Set
 `MQI_TEST_DATABASE_URL` to the connection URL of a **disposable database**
@@ -79,7 +80,13 @@ offsets against that retrieval. The quote stores the exact text and its first
 extraction timestamp. Running the fixture again reuses the same quote ID and
 adds a record of the later check.
 
-Category, relevance, and obsolescence decisions will need their own history
-when those stages are implemented. The initial persistence milestone stores
-verified quotes and their evidence. Live ingestion and historical backfill
-depend on approved access to article text.
+## Report decision history
+
+Each decision records an accepted quote ID, category, superseded status,
+reason, decision author, and timestamp. A change adds a row and preserves
+earlier decisions. The highest decision ID is the current decision for a
+quote. Report generation still reads the demo JSON until it is connected
+to this history.
+
+Relevance decisions belong to a separate stage. Live ingestion and
+historical backfill depend on approved access to article text.
