@@ -7,8 +7,7 @@
   and writes verified quotes and processing records. It also produces the
   rolling Markdown report.
 - The FastAPI backend serves reports, quotes, articles, source status, and
-  pipeline run information from PostgreSQL. Scheduled ingestion runs
-  independently of the API.
+  pipeline run information from PostgreSQL.
 - The frontend reads from the API and presents reports, filters, and pipeline
   status.
 - The domain package contains shared concepts and rules, including the
@@ -16,7 +15,7 @@
 - Infrastructure modules handle source-specific parsing, database access,
   and LLM providers.
 
-  The API and data pipeline share one Python package and run through separate entry points. The API serves persisted results from PostgreSQL, and a scheduled job runs the pipeline independently.
+The API and data pipeline share one Python package and run through   separate entry points. The API serves persisted results from PostgreSQL, and a scheduled job runs the pipeline independently.
 
 ## Quote verification boundary
 
