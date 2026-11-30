@@ -23,7 +23,12 @@ class ArticleEvidence:
 
 
 def record_quote_check(
-    engine: Engine, article: ArticleEvidence, candidate: str
+    engine: Engine,
+    article: ArticleEvidence,
+    candidate: str,
+    *,
+    relevance_reason: str | None = None,
+    relevance_model: str | None = None,
 ) -> int | None:
     """Verify one candidate and atomically record the article and check."""
     metadata = {
@@ -138,6 +143,22 @@ def record_quote_check(
             UPDATE processing_runs SET status = 'succeeded', finished_at = :finished_at
             WHERE id = :run_id
         """), {"run_id": run_id, "finished_at": checked_at})
+        if relevance_reason is not None and quote_id is not None:
+            connection.execute(text("""
+                INSERT INTO processing_events
+                    (run_id, source_id, article_id, occurred_at, stage, outcome, details)
+                VALUES
+                    (:run_id, :source_id, :article_id, :checked_at, 'quote_relevance',
+                     'relevant', CAST(:details AS jsonb))
+            """), {
+                "run_id": run_id,
+                "source_id": source_id,
+                "article_id": article_id,
+                "checked_at": checked_at,
+                "details": json.dumps({
+                    "quote_id": quote_id, "reason": relevance_reason, "model": relevance_model,
+                }),
+            })
     return quote_id
 
 

@@ -41,6 +41,21 @@ The command prints the headline, publication timestamp, and match result.
 Exit code `0` means a match, `1` means no match, and `2` means an input or
 parsing error.
 
+### Detect and assess candidate quotes
+
+To detect explicitly double-quoted passages automatically, run:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-scan tests/fixtures/bbc_article.html
+```
+
+The scanner prints each passage and its paragraph-relative offsets. You can
+append `--openai-model MODEL_ID` with `OPENAI_API_KEY` configured to assess
+relevance. The model receives the headline, candidate, and surrounding
+paragraph, so use synthetic material or content you have permission to send.
+Add `--save-fixture` to that assessment command with `DATABASE_URL` configured
+to store candidates assessed as relevant, along with the reason and model.
+
 ### Save a fixture quote and inspect its history
 
 Use the [database setup instructions](docs/DATA_MODEL.md#apply-the-initial-migration)

@@ -43,7 +43,10 @@ def test_persists_quote_and_reads_its_verification_history() -> None:
     engine = create_engine(database_url)
     try:
         candidate = "“We’ll continue.”"
-        quote_id = record_quote_check(engine, evidence, candidate)
+        quote_id = record_quote_check(
+            engine, evidence, candidate,
+            relevance_reason="Fixture materiality check.", relevance_model="test-model",
+        )
         assert quote_id is not None
         assert record_quote_check(engine, evidence, candidate) == quote_id
         assert record_quote_check(engine, evidence, "“We’ll stop.”") is None
@@ -61,6 +64,13 @@ def test_persists_quote_and_reads_its_verification_history() -> None:
             paragraph = parsed.paragraphs[check["paragraph_index"]]
             assert paragraph[check["start_offset"]:check["end_offset"]] == candidate
         with engine.connect() as connection:
+            relevance = connection.execute(text("""
+                SELECT outcome, details FROM processing_events
+                WHERE run_id = :run_id AND stage = 'quote_relevance'
+            """), {"run_id": first["run_id"]}).one()
+            assert relevance == ("relevant", {
+                "quote_id": quote_id, "reason": "Fixture materiality check.", "model": "test-model",
+            })
             outcomes = connection.execute(text("""
                 SELECT v.outcome, v.reason_code
                 FROM quote_verifications v
