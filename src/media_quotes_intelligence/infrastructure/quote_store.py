@@ -160,3 +160,22 @@ def read_quote_history(engine: Engine, quote_id: int) -> list[RowMapping]:
             WHERE q.id = :quote_id
             ORDER BY v.id
         """), {"quote_id": quote_id}).mappings())
+
+
+def read_report_quotes(engine: Engine, quote_ids: list[int]) -> list[RowMapping]:
+    """Read each selected quote with its most recent accepted article snapshot."""
+    if not quote_ids:
+        return []
+    with engine.connect() as connection:
+        return list(connection.execute(text("""
+            SELECT DISTINCT ON (q.id)
+                   q.id AS quote_id, q.text, s.name AS source_name, a.canonical_url,
+                   r.headline, r.publication_name, r.published_at
+            FROM quotes q
+            JOIN articles a ON a.id = q.article_id
+            JOIN sources s ON s.id = a.source_id
+            JOIN quote_verifications v ON v.quote_id = q.id AND v.outcome = 'accepted'
+            JOIN article_retrievals r ON r.id = v.retrieval_id
+            WHERE q.id = ANY(CAST(:quote_ids AS bigint[]))
+            ORDER BY q.id, v.checked_at DESC, v.id DESC
+        """), {"quote_ids": quote_ids}).mappings())

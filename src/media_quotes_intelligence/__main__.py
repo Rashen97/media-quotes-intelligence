@@ -5,7 +5,7 @@ import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -77,14 +77,113 @@ def quote_history(argv: list[str]) -> int:
     return 0
 
 
+def _read_report_decisions(path: Path) -> dict[int, tuple[str, bool]]:
+    raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, dict):
+        raise ValueError("Expected a JSON object keyed by quote ID.")
+
+    decisions = {}
+    for key, decision in raw.items():
+        if not key.isascii() or not key.isdecimal() or len(key) > 19:
+            raise ValueError(f"Invalid quote ID: {key!r}")
+        quote_id = int(key)
+        if not 0 < quote_id < 2**63 or quote_id in decisions:
+            raise ValueError(f"Invalid or duplicate quote ID: {key!r}")
+        if not isinstance(decision, dict):
+            raise ValueError(f"Expected a decision object for quote {quote_id}.")
+        category, superseded = decision.get("category"), decision.get("superseded")
+        if not isinstance(category, str) or not category.strip():
+            raise ValueError(f"Quote {quote_id} requires a nonblank category.")
+        if not isinstance(superseded, bool):
+            raise ValueError(f"Quote {quote_id} requires a boolean superseded decision.")
+        decisions[quote_id] = (category.strip(), superseded)
+    return decisions
+
+
+def quote_report(argv: list[str]) -> int:
+    import httpx
+
+    from media_quotes_intelligence.infrastructure.openai_inference import (
+        InferenceError,
+        OpenAISectionInference,
+    )
+    from media_quotes_intelligence.pipeline.reporting import (
+        ReportQuote,
+        generate_report_with_inferences,
+        render_rolling_report,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence quote-report",
+        description="Write a rolling 14-day report using supplied quote decisions.",
+    )
+    parser.add_argument("--date", type=date.fromisoformat, required=True, help="Report date")
+    parser.add_argument("--decisions", type=Path, required=True, help="JSON quote decisions")
+    parser.add_argument("--output", type=Path, required=True, help="New Markdown output file")
+    parser.add_argument("--openai-model", help="Enable section inferences using this OpenAI model")
+    args = parser.parse_args(argv)
+    if args.date < date.min + timedelta(days=14):
+        parser.error("Report date must allow a full 14-day window.")
+    if args.output.exists():
+        parser.error(f"Report output already exists: {args.output}")
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if args.openai_model is not None and (not args.openai_model.strip() or not api_key):
+        parser.error("Provide a model name and set OPENAI_API_KEY to enable inference.")
+    try:
+        decisions = _read_report_decisions(args.decisions)
+    except (OSError, ValueError) as error:
+        parser.error(f"Could not read report decisions: {error}")
+
+    with database_engine(parser) as engine:
+        from media_quotes_intelligence.infrastructure.quote_store import read_report_quotes
+
+        rows = read_report_quotes(engine, list(decisions))
+    missing = decisions.keys() - {row["quote_id"] for row in rows}
+    if missing:
+        parser.error(f"No verified quote found for IDs: {', '.join(map(str, sorted(missing)))}")
+
+    quotes = [
+        ReportQuote(
+            quote_id=row["quote_id"],
+            text=row["text"],
+            category=decisions[row["quote_id"]][0],
+            superseded=decisions[row["quote_id"]][1],
+            source_name=row["source_name"],
+            publication_name=row["publication_name"],
+            published_on=row["published_at"].astimezone(UTC).date(),
+            article_title=row["headline"],
+            article_url=row["canonical_url"],
+        )
+        for row in rows
+    ]
+    if args.openai_model is not None:
+        try:
+            with httpx.Client() as client:
+                infer_section = OpenAISectionInference(client, api_key, args.openai_model.strip())
+                report = generate_report_with_inferences(quotes, args.date, infer_section)
+        except (InferenceError, ValueError) as error:
+            parser.error(f"Could not generate report inferences: {error}")
+    else:
+        report = render_rolling_report(quotes, args.date)
+    try:
+        with args.output.open("x", encoding="utf-8", newline="") as output:
+            output.write(report)
+    except OSError as error:
+        parser.error(f"Could not write report: {error}")
+    print(f"Report written to {args.output}")
+    return 0
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:1] == ["quote-history"]:
         return quote_history(argv[1:])
+    if argv[:1] == ["quote-report"]:
+        return quote_report(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
-        epilog="Use quote-history QUOTE_ID to read saved verification history.",
+        epilog="Use quote-history QUOTE_ID for history or quote-report --help for reports.",
     )
     parser.add_argument(
         "--source", choices=("bbc", "reuters"), default="bbc",

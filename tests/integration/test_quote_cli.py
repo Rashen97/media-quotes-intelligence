@@ -112,3 +112,62 @@ def test_cli_persists_fixture_history(tmp_path: Path) -> None:
         assert check["text"] == candidate
         assert check["source_name"] == "BBC demo fixture"
         assert check["canonical_url"].startswith("urn:mqi:fixture:sha256:")
+
+
+def test_cli_writes_rolling_report_from_postgresql(tmp_path: Path) -> None:
+    database_url = os.environ.get("MQI_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MQI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+
+    command = [sys.executable, "-m", "media_quotes_intelligence"]
+    environment = {**os.environ, "DATABASE_URL": database_url}
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "bbc_article.html"
+    candidate = "The fictional briefing ended at noon."
+    for _ in range(2):
+        saved = subprocess.run(
+            [*command, "--save-fixture", str(fixture), candidate],
+            env=environment, capture_output=True, text=True, timeout=10,
+        )
+        assert saved.returncode == 0, saved.stderr
+    quote_id = saved.stdout.splitlines()[-1].removeprefix("Quote ID: ")
+    decisions = tmp_path / "decisions.json"
+    decisions.write_text(
+        json.dumps({quote_id: {"category": "International Support", "superseded": False}}),
+        encoding="utf-8",
+    )
+    output = tmp_path / "report.md"
+    result = subprocess.run(
+        [
+            *command, "quote-report", "--date", "2026-11-16", "--decisions",
+            str(decisions), "--output", str(output),
+        ],
+        env=environment, capture_output=True, text=True, timeout=10,
+    )
+
+    assert result.returncode == 0, result.stderr
+    markdown = output.read_text(encoding="utf-8")
+    assert "2026-11-02 to 2026-11-15" in markdown
+    assert "## International Support" in markdown
+    assert "- **Publication** BBC demo fixture" in markdown
+    assert markdown.count(candidate) == 1
+
+
+def test_cli_opt_in_inference_requires_an_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    output = tmp_path / "report.md"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "media_quotes_intelligence", "quote-report",
+            "--date", "2026-11-16", "--decisions", str(tmp_path / "decisions.json"),
+            "--output", str(output), "--openai-model", "test-model",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 2
+    assert "OPENAI_API_KEY" in result.stderr
+    assert not output.exists()
