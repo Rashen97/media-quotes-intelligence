@@ -151,6 +151,29 @@ def test_cli_writes_rolling_report_from_postgresql(tmp_path: Path) -> None:
     assert "- **Publication** BBC demo fixture" in markdown
     assert markdown.count(candidate) == 1
 
+    for status in ("current", "superseded"):
+        decision = subprocess.run(
+            [
+                *command, "quote-decision", quote_id, "--category", "Peace Initiatives",
+                "--status", status, "--reason", "Fixture review", "--decided-by", "tester",
+            ],
+            env=environment, capture_output=True, text=True, timeout=15,
+        )
+        assert decision.returncode == 0, decision.stderr
+
+        output = tmp_path / f"{status}.md"
+        report = subprocess.run(
+            [*command, "quote-report", "--date", "2026-11-16", "--output", str(output)],
+            env=environment, capture_output=True, text=True, timeout=15,
+        )
+        assert report.returncode == 0, report.stderr
+        markdown = output.read_text(encoding="utf-8")
+        if status == "current":
+            assert "## Peace Initiatives" in markdown
+            assert markdown.count(candidate) == 1
+        else:
+            assert candidate not in markdown
+
 
 def test_cli_opt_in_inference_requires_an_api_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

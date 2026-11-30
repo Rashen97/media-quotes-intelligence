@@ -100,6 +100,39 @@ def _read_report_decisions(path: Path) -> dict[int, tuple[str, bool]]:
     return decisions
 
 
+def record_quote_decision(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence quote-decision",
+        description="Record a category and superseded decision for a verified quote.",
+    )
+    parser.add_argument("quote_id", type=int)
+    parser.add_argument("--category", required=True)
+    parser.add_argument("--status", choices=("current", "superseded"), required=True)
+    parser.add_argument("--reason", required=True)
+    parser.add_argument("--decided-by", required=True)
+    args = parser.parse_args(argv)
+    if not 0 < args.quote_id < 2**63:
+        parser.error("Quote ID must be a positive PostgreSQL bigint.")
+    with database_engine(parser) as engine:
+        from media_quotes_intelligence.infrastructure.report_decision_store import (
+            record_report_decision,
+        )
+
+        try:
+            decision_id = record_report_decision(
+                engine,
+                args.quote_id,
+                category=args.category,
+                superseded=args.status == "superseded",
+                reason=args.reason,
+                decided_by=args.decided_by,
+            )
+        except ValueError as error:
+            parser.error(str(error))
+    print(f"Decision ID: {decision_id}")
+    return 0
+
+
 def quote_report(argv: list[str]) -> int:
     import httpx
 
@@ -115,10 +148,10 @@ def quote_report(argv: list[str]) -> int:
 
     parser = argparse.ArgumentParser(
         prog="python -m media_quotes_intelligence quote-report",
-        description="Write a rolling 14-day report using supplied quote decisions.",
+        description="Write a rolling 14-day report using stored quote decisions.",
     )
     parser.add_argument("--date", type=date.fromisoformat, required=True, help="Report date")
-    parser.add_argument("--decisions", type=Path, required=True, help="JSON quote decisions")
+    parser.add_argument("--decisions", type=Path, help="Override stored decisions with JSON")
     parser.add_argument("--output", type=Path, required=True, help="New Markdown output file")
     parser.add_argument("--openai-model", help="Enable section inferences using this OpenAI model")
     args = parser.parse_args(argv)
@@ -129,25 +162,28 @@ def quote_report(argv: list[str]) -> int:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if args.openai_model is not None and (not args.openai_model.strip() or not api_key):
         parser.error("Provide a model name and set OPENAI_API_KEY to enable inference.")
-    try:
-        decisions = _read_report_decisions(args.decisions)
-    except (OSError, ValueError) as error:
-        parser.error(f"Could not read report decisions: {error}")
+    decisions = None
+    if args.decisions is not None:
+        try:
+            decisions = _read_report_decisions(args.decisions)
+        except (OSError, ValueError) as error:
+            parser.error(f"Could not read report decisions: {error}")
 
     with database_engine(parser) as engine:
         from media_quotes_intelligence.infrastructure.quote_store import read_report_quotes
 
-        rows = read_report_quotes(engine, list(decisions))
-    missing = decisions.keys() - {row["quote_id"] for row in rows}
-    if missing:
-        parser.error(f"No verified quote found for IDs: {', '.join(map(str, sorted(missing)))}")
+        rows = read_report_quotes(engine, list(decisions) if decisions is not None else None)
+    if decisions is not None:
+        missing = decisions.keys() - {row["quote_id"] for row in rows}
+        if missing:
+            parser.error(f"No verified quote found for IDs: {', '.join(map(str, sorted(missing)))}")
 
     quotes = [
         ReportQuote(
             quote_id=row["quote_id"],
             text=row["text"],
-            category=decisions[row["quote_id"]][0],
-            superseded=decisions[row["quote_id"]][1],
+            category=row["category"] if decisions is None else decisions[row["quote_id"]][0],
+            superseded=row["superseded"] if decisions is None else decisions[row["quote_id"]][1],
             source_name=row["source_name"],
             publication_name=row["publication_name"],
             published_on=row["published_at"].astimezone(UTC).date(),
@@ -178,12 +214,14 @@ def main() -> int:
     argv = sys.argv[1:]
     if argv[:1] == ["quote-history"]:
         return quote_history(argv[1:])
+    if argv[:1] == ["quote-decision"]:
+        return record_quote_decision(argv[1:])
     if argv[:1] == ["quote-report"]:
         return quote_report(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
-        epilog="Use quote-history QUOTE_ID for history or quote-report --help for reports.",
+        epilog="Commands: quote-history, quote-decision, quote-report. Use --help after a command.",
     )
     parser.add_argument(
         "--source", choices=("bbc", "reuters"), default="bbc",

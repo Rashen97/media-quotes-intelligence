@@ -85,8 +85,8 @@ adds a record of the later check.
 Each decision records an accepted quote ID, category, superseded status,
 reason, decision author, and timestamp. A change adds a row and preserves
 earlier decisions. The highest decision ID is the current decision for a
-quote. Report generation still reads the demo JSON until it is connected
-to this history.
+quote. Reports use that decision by default. The CLI accepts a JSON override
+for a specific report.
 
 Relevance decisions belong to a separate stage. Live ingestion and
 historical backfill depend on approved access to article text.

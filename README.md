@@ -63,21 +63,20 @@ derived from the saved HTML, and verification uses the parsed paragraphs.
 
 ### Write a rolling Markdown report
 
-Save the BBC fixture quote using the command above. Create `decisions.json`
-with its quote ID as the key (replace `1` if the command returned another ID):
-
-```json
-{"1": {"category": "International Support", "superseded": false}}
-```
+Save the BBC fixture quote using the command above, then record its category
+and status. Replace `1` with the quote ID that command returned.
 
 ```powershell
-conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-report --date 2026-11-16 --decisions decisions.json --output report.md
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-decision 1 --category "International Support" --status current --reason "Fixture review" --decided-by "demo reviewer"
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-report --date 2026-11-16 --output report.md
 ```
 
 The report covers the previous 14 complete UTC dates and uses the latest
-accepted verification for each selected quote. Category and superseded
-decisions are supplied manually for this demo. Use a new output path for
-each run.
+accepted verification and stored decision for each selected quote. Record a
+new decision with `--status superseded` to exclude a quote while preserving
+its history. To supply report-specific decisions, pass `--decisions` with a
+JSON file such as `{"1": {"category": "International Support", "superseded": false}}`.
+Use a new output path for each run.
 
 For optional AI section inferences, set `OPENAI_API_KEY` in your environment
 and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`
