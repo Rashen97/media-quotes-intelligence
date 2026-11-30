@@ -9,5 +9,8 @@ description = "Collect and verify media quotations about Russia’s war on Ukrai
 readme = "README.md"
 requires-python = ">=3.12"
 
+[project.optional-dependencies]
+test = ["pytest"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
