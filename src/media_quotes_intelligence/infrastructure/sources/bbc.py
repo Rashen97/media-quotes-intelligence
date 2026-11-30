@@ -5,6 +5,9 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 
 
+ARTICLE_METADATA_TYPES = ("NewsArticle", "ReportageNewsArticle")
+
+
 class BBCArticleParseError(ValueError):
     """Required BBC article content could not be parsed."""
 
@@ -24,10 +27,10 @@ def parse_bbc_article(html: str) -> BBCArticle:
             metadata = json.loads(script.get_text())
         except json.JSONDecodeError:
             continue
-        if isinstance(metadata, dict) and metadata.get("@type") == "NewsArticle":
+        if isinstance(metadata, dict) and metadata.get("@type") in ARTICLE_METADATA_TYPES:
             break
     else:
-        raise BBCArticleParseError("Missing NewsArticle JSON-LD metadata")
+        raise BBCArticleParseError("Missing supported article JSON-LD metadata")
 
     headline = metadata.get("headline")
     if not isinstance(headline, str) or not headline.strip():

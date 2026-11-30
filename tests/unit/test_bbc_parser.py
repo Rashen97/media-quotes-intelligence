@@ -15,8 +15,9 @@ def bbc_html() -> str:
     return fixture.read_text(encoding="utf-8")
 
 
-def test_parse_bbc_article(bbc_html: str) -> None:
-    article = parse_bbc_article(bbc_html)
+@pytest.mark.parametrize("article_type", ["NewsArticle", "ReportageNewsArticle"])
+def test_parse_bbc_article(bbc_html: str, article_type: str) -> None:
+    article = parse_bbc_article(bbc_html.replace('"NewsArticle"', f'"{article_type}"'))
 
     assert article.headline == "Fictional press briefing"
     assert article.published_at == datetime(2026, 11, 2, 9, 30, tzinfo=UTC)
@@ -29,7 +30,7 @@ def test_parse_bbc_article(bbc_html: str) -> None:
 @pytest.mark.parametrize(
     ("original", "replacement", "error"),
     [
-        ('"NewsArticle"', '"WebPage"', "Missing NewsArticle"),
+        ('"NewsArticle"', '"WebPage"', "Missing supported article JSON-LD metadata"),
         ('"headline":', '"other":', "Missing article headline"),
         ('"datePublished":', '"other":', "Missing article publication timestamp"),
         ("2026-11-02T09:30:00Z", "invalid", "Invalid article publication timestamp"),
