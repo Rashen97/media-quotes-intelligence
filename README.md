@@ -93,6 +93,21 @@ its history. To supply report-specific decisions, pass `--decisions` with a
 JSON file such as `{"1": {"category": "International Support", "superseded": false}}`.
 Use a new output path for each run.
 
+### Run the multi-article demo offline
+
+With PostgreSQL migrated and `DATABASE_URL` set, run:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence offline-run --manifest tests/fixtures/offline_manifest.json --date 2026-11-16 --output offline-report.md
+```
+
+The manifest supplies labelled relevance and category decisions for BBC and
+Reuters fixtures. The command checks those labels against the detected
+passages, saves relevant quotes and decision history, and writes a report
+from the stored records for that batch. The example includes one BBC quote
+and leaves an uncertain Reuters candidate out. It makes no publisher or LLM
+requests.
+
 For optional AI section inferences, set `OPENAI_API_KEY` in your environment
 and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`
 with a Responses API model available to your account. The command sends each

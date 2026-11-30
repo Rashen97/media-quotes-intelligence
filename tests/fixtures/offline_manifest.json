@@ -1,0 +1,23 @@
+[
+  {
+    "path": "bbc_article.html",
+    "source": "bbc",
+    "decisions": {
+      "“We’ll continue.”": {
+        "status": "relevant",
+        "reason": "Synthetic label to exercise storage and reporting.",
+        "category": "International Support"
+      }
+    }
+  },
+  {
+    "path": "reuters_article.html",
+    "source": "reuters",
+    "decisions": {
+      "“We’ll continue.”": {
+        "status": "uncertain",
+        "reason": "The fixture does not identify what will continue."
+      }
+    }
+  }
+]

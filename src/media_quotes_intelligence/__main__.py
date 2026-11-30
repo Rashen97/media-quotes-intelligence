@@ -368,6 +368,96 @@ def scan_article_quotes(argv: list[str]) -> int:
     return 0
 
 
+def run_offline_batch(argv: list[str]) -> int:
+    from media_quotes_intelligence.pipeline.fixture_batch import parse_fixture_manifest
+    from media_quotes_intelligence.pipeline.relevance import RelevanceDecision, assess_article_quotes
+    from media_quotes_intelligence.pipeline.reporting import ReportQuote, render_rolling_report
+
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence offline-run",
+        description="Run local BBC and Reuters fixtures with labelled relevance decisions.",
+    )
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--date", type=date.fromisoformat, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.date < date.min + timedelta(days=14):
+        parser.error("Report date must allow a full 14-day window.")
+    if args.output.exists() or not args.output.parent.is_dir():
+        parser.error("Choose a new report path in an existing directory.")
+
+    try:
+        fixtures = parse_fixture_manifest(
+            json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.manifest.parent
+        )
+        work = []
+        for fixture in fixtures:
+            raw_html, retrieved_at, article = _read_local_article(
+                parser, fixture.path, fixture.source
+            )
+            def assess(_headline: str, _paragraph: str, text: str) -> RelevanceDecision:
+                decision = fixture.decisions.get(text)
+                if decision is None:
+                    raise ValueError(f"{fixture.path}: missing decision for a detected quote.")
+                return RelevanceDecision(decision.status, decision.reason)
+
+            selected = assess_article_quotes(article.headline, article.paragraphs, assess)
+            if {candidate.text for candidate, _ in selected} != fixture.decisions.keys():
+                raise ValueError(f"{fixture.path}: decision references an undetected quote.")
+            work.append((fixture, raw_html, retrieved_at, article, selected))
+    except (OSError, ValueError) as error:
+        parser.error(f"Could not prepare fixture batch: {error}")
+
+    quote_ids = set()
+    with database_engine(parser) as engine:
+        from media_quotes_intelligence.infrastructure.quote_store import (
+            read_report_quotes,
+            record_quote_check,
+        )
+        from media_quotes_intelligence.infrastructure.report_decision_store import (
+            record_report_decision,
+        )
+
+        for fixture, raw_html, retrieved_at, article, selected in work:
+            evidence = _fixture_evidence(fixture.source, raw_html, retrieved_at, article)
+            for text in dict.fromkeys(candidate.text for candidate, _ in selected):
+                decision = fixture.decisions[text]
+                if decision.status != "relevant" or decision.category is None:
+                    continue
+                quote_id = record_quote_check(
+                    engine, evidence, text, relevance_reason=decision.reason,
+                )
+                if quote_id is None:
+                    parser.error("A fixture quote failed verification during storage.")
+                record_report_decision(
+                    engine, quote_id, category=decision.category,
+                    superseded=decision.superseded, reason=decision.reason,
+                    decided_by="fixture manifest",
+                )
+                quote_ids.add(quote_id)
+        report_quotes = [
+            ReportQuote(
+                quote_id=row["quote_id"],
+                text=row["text"],
+                category=row["category"],
+                source_name=row["source_name"],
+                publication_name=row["publication_name"],
+                published_on=row["published_at"].astimezone(UTC).date(),
+                article_title=row["headline"],
+                article_url=row["canonical_url"],
+                superseded=row["superseded"],
+            )
+            for row in read_report_quotes(engine, sorted(quote_ids))
+        ]
+    try:
+        with args.output.open("x", encoding="utf-8", newline="") as output:
+            output.write(render_rolling_report(report_quotes, args.date))
+    except OSError as error:
+        parser.error(f"Could not write report: {error}")
+    print(f"Processed {len(fixtures)} fixture articles. Report written to {args.output}")
+    return 0
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:1] == ["quote-history"]:
@@ -380,11 +470,14 @@ def main() -> int:
         return quote_report(argv[1:])
     if argv[:1] == ["quote-scan"]:
         return scan_article_quotes(argv[1:])
+    if argv[:1] == ["offline-run"]:
+        return run_offline_batch(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
         epilog=(
-            "Commands: quote-history, quote-decision, quote-propose, quote-report, quote-scan. "
+            "Commands: quote-history, quote-decision, quote-propose, quote-report, "
+            "quote-scan, offline-run. "
             "Use --help after a command."
         ),
     )

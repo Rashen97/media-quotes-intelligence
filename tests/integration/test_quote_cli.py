@@ -234,3 +234,31 @@ def test_scan_persists_only_relevant_fixture_quotes(
     assert isinstance(relevant["quote_id"], int)
     assert irrelevant["relevance"]["status"] == "irrelevant"
     assert irrelevant["quote_id"] is None
+
+
+def test_offline_run_writes_report_for_selected_fixture_quotes(tmp_path: Path) -> None:
+    database_url = os.environ.get("MQI_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MQI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+
+    manifest = Path(__file__).resolve().parents[1] / "fixtures" / "offline_manifest.json"
+    output = tmp_path / "offline-report.md"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "media_quotes_intelligence", "offline-run",
+            "--manifest", str(manifest), "--date", "2026-11-16", "--output", str(output),
+        ],
+        env={**os.environ, "DATABASE_URL": database_url},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Processed 2 fixture articles" in result.stdout
+    report = output.read_text(encoding="utf-8")
+    assert "2026-11-02 to 2026-11-15" in report
+    assert "## International Support" in report
+    assert "“We’ll continue.”" in report
+    assert "BBC demo fixture" in report
+    assert "Reuters demo fixture" not in report
