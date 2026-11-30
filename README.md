@@ -13,23 +13,28 @@ processing run.
 AI may assess relevance and draft clearly labelled report inferences.
 The article supplies the verified wording, which the report preserves.
 
-## BBC coverage
+## Source coverage
 
 BBC article discovery, parsing, and exact quote verification have been checked
 against manually saved BBC pages. The repository demo uses synthetic fixtures
 and runs without network access or credentials.
 
-Live BBC ingestion remains pending an access method that the BBC permits for
-this use. See the [source access policy](docs/SOURCE_POLICY.md).
+Reuters article parsing and exact quote verification are covered by synthetic
+fixtures. Compatibility with Reuters article pages has yet to be verified.
 
-## Run the offline BBC demo
+Live ingestion for BBC and Reuters remains pending approved access to article
+text. See the [source access policy](docs/SOURCE_POLICY.md).
+
+## Run the offline quote verification demo
 
 From the repository root, run this in the configured Python 3.12 Conda
 environment. The demo reads a synthetic HTML fixture and checks the candidate
-against each parsed paragraph.
+against each parsed paragraph. The default parser is BBC. Use `--source reuters`
+for the Reuters fixture.
 
 ```powershell
 conda run --name media-quotes-py312 python -m media_quotes_intelligence tests/fixtures/bbc_article.html "The fictional briefing ended at noon."
+conda run --name media-quotes-py312 python -m media_quotes_intelligence --source reuters tests/fixtures/reuters_article.html "The fictional briefing ended at noon."
 ```
 
 The command prints the headline, publication timestamp, and match result.

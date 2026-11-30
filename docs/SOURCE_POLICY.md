@@ -22,3 +22,11 @@ publisher pages outside version control.
 
 - [BBC UK terms of use](https://www.bbc.co.uk/usingthebbc/terms-of-use)
 - [BBC UK robots.txt](https://www.bbc.co.uk/robots.txt)
+
+## Reuters
+
+Reuters parsing and quote verification are tested against synthetic HTML.
+Reuters Connect is a candidate for licensed article text. This project has
+no Reuters Connect access, so live acquisition is pending.
+
+- [Reuters Connect](https://reutersagency.com/content-delivery-platforms/reuters-connect/)
