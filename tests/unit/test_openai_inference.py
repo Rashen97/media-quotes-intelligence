@@ -1,11 +1,18 @@
 import json
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from media_quotes_intelligence.infrastructure.openai_inference import (
     InferenceError,
+    OpenAIDecisionReviewer,
     OpenAISectionInference,
+)
+from media_quotes_intelligence.pipeline.decision_proposals import (
+    ReportDecisionProposal,
+    VerifiedQuoteEvidence,
+    propose_report_decision,
 )
 
 
@@ -58,3 +65,45 @@ def test_rejects_unusable_provider_responses(
         infer = OpenAISectionInference(client, "test-key", "test-model")
         with pytest.raises(InferenceError, match=message):
             infer("International Support", ("Example quote.",))
+
+
+@pytest.mark.parametrize("reference", [2, None, True])
+def test_openai_decision_reviewer_parses_structured_proposal(reference: int | None) -> None:
+    published_at = datetime(2026, 11, 20, 10, tzinfo=UTC)
+    target = VerifiedQuoteEvidence(1, "Talks are scheduled.", published_at)
+    newer = VerifiedQuoteEvidence(2, "Talks were cancelled.", published_at + timedelta(hours=1))
+    older = VerifiedQuoteEvidence(3, "Talks were proposed.", published_at - timedelta(hours=1))
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        data = json.loads(payload["input"])
+        assert data["target"]["quote_id"] == 1
+        assert data["target"]["published_at"] == published_at.isoformat()
+        assert [item["quote_id"] for item in data["evidence"]] == [2]
+        assert payload["store"] is False
+        output_format = payload["text"]["format"]
+        assert output_format["strict"] is True
+        assert output_format["schema"]["properties"]["category"]["enum"] == [
+            "Peace Initiatives"
+        ]
+        proposal = json.dumps({
+            "category": "Peace Initiatives",
+            "rationale": "Review the evidence.",
+            "superseding_quote_id": reference,
+        })
+        return httpx.Response(200, json={
+            "status": "completed",
+            "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": proposal}]}
+            ],
+        })
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        review = OpenAIDecisionReviewer(client, "test-key", "test-model")
+        if reference is True:
+            with pytest.raises(InferenceError, match="invalid decision proposal"):
+                propose_report_decision(target, [older, newer], ("Peace Initiatives",), review)
+        else:
+            assert propose_report_decision(target, [older, newer], ("Peace Initiatives",), review) == (
+                ReportDecisionProposal("Peace Initiatives", "Review the evidence.", reference)
+            )

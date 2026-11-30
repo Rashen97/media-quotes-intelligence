@@ -85,3 +85,20 @@ section's category and eligible quote text to OpenAI. Use synthetic material
 or excerpts you have permission to send. With the flag omitted, quoting and
 Markdown generation run without an LLM request.
 
+### Propose a report decision
+
+With `DATABASE_URL` and `OPENAI_API_KEY` configured, use `quote-propose` to
+draft a category and check for superseding evidence. Replace the sample IDs
+with stored verified quote IDs and `MODEL_ID` with a model that supports
+structured Responses API output:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-propose 1 --evidence 2 --openai-model MODEL_ID
+```
+
+Repeat `--evidence` to supply more quotes. The request sends the target and
+supplied newer quotes with their IDs and publication timestamps. Use only
+synthetic material or material you have permission to send. The command
+prints a draft as JSON. Review it before recording a decision with
+`quote-decision`.
+
