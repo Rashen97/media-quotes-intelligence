@@ -61,3 +61,21 @@ conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-hi
 Saved records are labelled as demo fixtures. Their article identifiers are
 derived from the saved HTML, and verification uses the parsed paragraphs.
 
+### Write a rolling Markdown report
+
+Save the BBC fixture quote using the command above. Create `decisions.json`
+with its quote ID as the key (replace `1` if the command returned another ID):
+
+```json
+{"1": {"category": "International Support", "superseded": false}}
+```
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-report --date 2026-11-16 --decisions decisions.json --output report.md
+```
+
+The report covers the previous 14 complete UTC dates and uses the latest
+accepted verification for each selected quote. Category and superseded
+decisions are supplied manually for this demo. Use a new output path for
+each run.
+
