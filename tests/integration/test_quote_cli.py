@@ -1,6 +1,9 @@
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -50,3 +53,62 @@ def test_cli_reports_quote_result(
         f"Published: {published_at}",
         message,
     ]
+
+
+def test_cli_save_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "bbc_article.html"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "media_quotes_intelligence",
+            "--save-fixture", str(fixture), "The fictional briefing ended at noon.",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 2
+    assert "Set DATABASE_URL" in result.stderr
+
+
+def test_cli_persists_fixture_history(tmp_path: Path) -> None:
+    database_url = os.environ.get("MQI_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MQI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+
+    source = Path(__file__).resolve().parents[1] / "fixtures" / "bbc_article.html"
+    fixture = tmp_path / "bbc_fixture.html"
+    fixture.write_text(
+        source.read_text(encoding="utf-8") + f"\n<!-- {uuid4().hex} -->",
+        encoding="utf-8",
+    )
+    command = [sys.executable, "-m", "media_quotes_intelligence"]
+    environment = {**os.environ, "DATABASE_URL": database_url}
+    candidate = "The fictional briefing ended at noon."
+    quote_ids = []
+    for _ in range(2):
+        result = subprocess.run(
+            [*command, "--save-fixture", str(fixture), candidate],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        quote_ids.append(int(result.stdout.splitlines()[-1].removeprefix("Quote ID: ")))
+    assert quote_ids[0] == quote_ids[1]
+
+    result = subprocess.run(
+        [*command, "quote-history", str(quote_ids[0])],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    first, second = json.loads(result.stdout)
+    assert first["run_id"] != second["run_id"]
+    for check in (first, second):
+        assert check["text"] == candidate
+        assert check["source_name"] == "BBC demo fixture"
+        assert check["canonical_url"].startswith("urn:mqi:fixture:sha256:")

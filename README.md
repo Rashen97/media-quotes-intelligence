@@ -41,3 +41,23 @@ The command prints the headline, publication timestamp, and match result.
 Exit code `0` means a match, `1` means no match, and `2` means an input or
 parsing error.
 
+### Save a fixture quote and inspect its history
+
+Use the [database setup instructions](docs/DATA_MODEL.md#apply-the-initial-migration)
+to install database support, set `DATABASE_URL`, and migrate a local PostgreSQL
+database. Run this command twice to record two checks of the same quote:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence --save-fixture tests/fixtures/bbc_article.html "The fictional briefing ended at noon."
+```
+
+Both runs return the same quote ID. Substitute that ID for `1` in the next
+command to read its exact text, source label, and verification runs as JSON.
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-history 1
+```
+
+Saved records are labelled as demo fixtures. Their article identifiers are
+derived from the saved HTML, and verification uses the parsed paragraphs.
+
