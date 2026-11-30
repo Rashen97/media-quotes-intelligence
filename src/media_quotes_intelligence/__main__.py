@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sys
+from dataclasses import asdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -133,6 +134,68 @@ def record_quote_decision(argv: list[str]) -> int:
     return 0
 
 
+def propose_quote_decision(argv: list[str]) -> int:
+    import httpx
+
+    from media_quotes_intelligence.infrastructure.openai_inference import (
+        InferenceError,
+        OpenAIDecisionReviewer,
+    )
+    from media_quotes_intelligence.pipeline.decision_proposals import (
+        VerifiedQuoteEvidence,
+        propose_report_decision,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence quote-propose",
+        description="Draft a report decision for a verified quote using OpenAI.",
+    )
+    parser.add_argument("quote_id", type=int)
+    parser.add_argument("--evidence", type=int, action="append", default=[], help="Evidence quote ID")
+    parser.add_argument("--openai-model", required=True)
+    args = parser.parse_args(argv)
+    quote_ids = list(dict.fromkeys([args.quote_id, *args.evidence]))
+    if any(not 0 < quote_id < 2**63 for quote_id in quote_ids):
+        parser.error("Quote IDs must be positive PostgreSQL bigints.")
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    model = args.openai_model.strip()
+    if not api_key or not model:
+        parser.error("Provide a model name and set OPENAI_API_KEY to propose a decision.")
+
+    with database_engine(parser) as engine:
+        from media_quotes_intelligence.infrastructure.quote_store import read_report_quotes
+
+        quotes = {
+            row["quote_id"]: VerifiedQuoteEvidence(
+                row["quote_id"], row["text"], row["published_at"]
+            )
+            for row in read_report_quotes(engine, quote_ids)
+        }
+    missing = set(quote_ids) - quotes.keys()
+    if missing:
+        parser.error(f"No verified quote found for IDs: {', '.join(map(str, sorted(missing)))}")
+
+    categories = (
+        "War Intensity",
+        "International Support",
+        "Peace Initiatives",
+        "Sanctions",
+        "Resources and Capabilities",
+    )
+    try:
+        with httpx.Client() as client:
+            proposal = propose_report_decision(
+                quotes[args.quote_id],
+                quotes.values(),
+                categories,
+                OpenAIDecisionReviewer(client, api_key, model),
+            )
+    except (InferenceError, ValueError) as error:
+        parser.error(f"Could not propose a quote decision: {error}")
+    print(json.dumps(asdict(proposal), indent=2))
+    return 0
+
+
 def quote_report(argv: list[str]) -> int:
     import httpx
 
@@ -216,12 +279,17 @@ def main() -> int:
         return quote_history(argv[1:])
     if argv[:1] == ["quote-decision"]:
         return record_quote_decision(argv[1:])
+    if argv[:1] == ["quote-propose"]:
+        return propose_quote_decision(argv[1:])
     if argv[:1] == ["quote-report"]:
         return quote_report(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
-        epilog="Commands: quote-history, quote-decision, quote-report. Use --help after a command.",
+        epilog=(
+            "Commands: quote-history, quote-decision, quote-propose, quote-report. "
+            "Use --help after a command."
+        ),
     )
     parser.add_argument(
         "--source", choices=("bbc", "reuters"), default="bbc",
