@@ -41,6 +41,21 @@ The command prints the headline, publication timestamp, and match result.
 Exit code `0` means a match, `1` means no match, and `2` means an input or
 parsing error.
 
+### Detect and assess candidate quotes
+
+To detect explicitly double-quoted passages automatically, run:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-scan tests/fixtures/bbc_article.html
+```
+
+The scanner prints each passage and its paragraph-relative offsets. You can
+append `--openai-model MODEL_ID` with `OPENAI_API_KEY` configured to assess
+relevance. The model receives the headline, candidate, and surrounding
+paragraph, so use synthetic material or content you have permission to send.
+Add `--save-fixture` to that assessment command with `DATABASE_URL` configured
+to store candidates assessed as relevant, along with the reason and model.
+
 ### Save a fixture quote and inspect its history
 
 Use the [database setup instructions](docs/DATA_MODEL.md#apply-the-initial-migration)
@@ -77,6 +92,21 @@ new decision with `--status superseded` to exclude a quote while preserving
 its history. To supply report-specific decisions, pass `--decisions` with a
 JSON file such as `{"1": {"category": "International Support", "superseded": false}}`.
 Use a new output path for each run.
+
+### Run the multi-article demo offline
+
+With PostgreSQL migrated and `DATABASE_URL` set, run:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence offline-run --manifest tests/fixtures/offline_manifest.json --date 2026-11-16 --output offline-report.md
+```
+
+The manifest supplies labelled relevance and category decisions for BBC and
+Reuters fixtures. The command checks those labels against the detected
+passages, saves relevant quotes and decision history, and writes a report
+from the stored records for that batch. The example includes one BBC quote
+and leaves an uncertain Reuters candidate out. It makes no publisher or LLM
+requests.
 
 For optional AI section inferences, set `OPENAI_API_KEY` in your environment
 and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`

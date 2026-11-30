@@ -194,3 +194,71 @@ def test_cli_opt_in_inference_requires_an_api_key(
     assert result.returncode == 2
     assert "OPENAI_API_KEY" in result.stderr
     assert not output.exists()
+
+
+def test_scan_persists_only_relevant_fixture_quotes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database_url = os.environ.get("MQI_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MQI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+
+    from media_quotes_intelligence.__main__ import scan_article_quotes
+    from media_quotes_intelligence.infrastructure.openai_inference import OpenAIQuoteRelevance
+    from media_quotes_intelligence.pipeline.relevance import RelevanceDecision
+
+    source = Path(__file__).resolve().parents[1] / "fixtures" / "bbc_article.html"
+    fixture = tmp_path / "bbc_scan.html"
+    fixture.write_text(
+        source.read_text(encoding="utf-8").replace(
+            "</article>", f"<p>“Thanks for coming.”</p><!-- {uuid4().hex} --></article>"
+        ),
+        encoding="utf-8",
+    )
+
+    def assess(
+        self: OpenAIQuoteRelevance, headline: str, paragraph: str, candidate: str
+    ) -> RelevanceDecision:
+        if candidate == "“Thanks for coming.”":
+            return RelevanceDecision("irrelevant", "Generic courtesy.")
+        return RelevanceDecision("relevant", "Fixture relevance decision.")
+
+    monkeypatch.setattr(OpenAIQuoteRelevance, "__call__", assess)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    assert scan_article_quotes([
+        str(fixture), "--openai-model", "test-model", "--save-fixture",
+    ]) == 0
+    relevant, irrelevant = json.loads(capsys.readouterr().out)
+    assert relevant["text"] == "“We’ll continue.”"
+    assert isinstance(relevant["quote_id"], int)
+    assert irrelevant["relevance"]["status"] == "irrelevant"
+    assert irrelevant["quote_id"] is None
+
+
+def test_offline_run_writes_report_for_selected_fixture_quotes(tmp_path: Path) -> None:
+    database_url = os.environ.get("MQI_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MQI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+
+    manifest = Path(__file__).resolve().parents[1] / "fixtures" / "offline_manifest.json"
+    output = tmp_path / "offline-report.md"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "media_quotes_intelligence", "offline-run",
+            "--manifest", str(manifest), "--date", "2026-11-16", "--output", str(output),
+        ],
+        env={**os.environ, "DATABASE_URL": database_url},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Processed 2 fixture articles" in result.stdout
+    report = output.read_text(encoding="utf-8")
+    assert "2026-11-02 to 2026-11-15" in report
+    assert "## International Support" in report
+    assert "“We’ll continue.”" in report
+    assert "BBC demo fixture" in report
+    assert "Reuters demo fixture" not in report
