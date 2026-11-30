@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urljoin, urlsplit
 
+import httpx
 from bs4 import BeautifulSoup
 
 
@@ -15,6 +16,18 @@ ARTICLE_PATH = re.compile(r"/news/articles/([a-z0-9]+)/?")
 
 class BBCArticleParseError(ValueError):
     """Required BBC article content could not be parsed."""
+
+
+class BBCArticleFetchError(RuntimeError):
+    """The fetcher could not obtain BBC article HTML."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class BBCArticleFetchTimeout(BBCArticleFetchError):
+    """The BBC request timed out."""
 
 
 @dataclass(frozen=True)
@@ -42,6 +55,33 @@ def discover_bbc_article_urls(html: str) -> list[str]:
         if match:
             urls[f"{BBC_NEWS_ORIGIN}/news/articles/{match[1]}"] = None
     return list(urls)
+
+
+def fetch_bbc_article_html(client: httpx.Client, url: str) -> str:
+    """Fetch a BBC UK article URL produced by discovery using a supplied client."""
+    if not url.startswith(BBC_NEWS_ORIGIN) or not ARTICLE_PATH.fullmatch(
+        url.removeprefix(BBC_NEWS_ORIGIN)
+    ):
+        raise BBCArticleFetchError("Expected a BBC UK article URL")
+
+    try:
+        response = client.get(url, timeout=10.0, follow_redirects=False)
+        response.raise_for_status()
+    except httpx.TimeoutException as error:
+        raise BBCArticleFetchTimeout("BBC article request timed out") from error
+    except httpx.HTTPStatusError as error:
+        status_code = error.response.status_code
+        raise BBCArticleFetchError(
+            f"BBC article request returned HTTP {status_code}",
+            status_code=status_code,
+        ) from error
+    except httpx.RequestError as error:
+        raise BBCArticleFetchError("BBC article request failed") from error
+
+    media_type = response.headers.get("content-type", "").partition(";")[0]
+    if media_type.strip().lower() != "text/html" or not response.text.strip():
+        raise BBCArticleFetchError("Expected a nonempty HTML response")
+    return response.text
 
 
 def parse_bbc_article(html: str) -> BBCArticle:
