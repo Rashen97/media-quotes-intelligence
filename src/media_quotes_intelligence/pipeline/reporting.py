@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import groupby
@@ -36,14 +36,12 @@ def _article_reference(item: ReportQuote) -> str:
     return f"[{title}](<{target}>)"
 
 
-def render_rolling_report(quotes: Iterable[ReportQuote], report_date: date) -> str:
-    """Render the 14 complete calendar days before the report date."""
+def _select_report_quotes(quotes: Iterable[ReportQuote], report_date: date) -> list[ReportQuote]:
     start = report_date - timedelta(days=14)
-    end = report_date - timedelta(days=1)
-    selected = sorted(
+    return sorted(
         (
             item for item in quotes
-            if start <= item.published_on <= end and not item.superseded
+            if start <= item.published_on < report_date and not item.superseded
         ),
         key=lambda item: (
             item.category.casefold(),
@@ -52,12 +50,43 @@ def render_rolling_report(quotes: Iterable[ReportQuote], report_date: date) -> s
             item.quote_id,
         ),
     )
+
+
+def render_rolling_report(quotes: Iterable[ReportQuote], report_date: date) -> str:
+    """Render the 14 complete calendar days before the report date."""
+    return _render_report(_select_report_quotes(quotes, report_date), report_date, {})
+
+
+def generate_report_with_inferences(
+    quotes: Iterable[ReportQuote],
+    report_date: date,
+    infer_section: Callable[[str, tuple[str, ...]], str],
+) -> str:
+    """Ask for one brief inference per section using only its selected quotes."""
+    selected = _select_report_quotes(quotes, report_date)
+    inferences = {}
+    for category, items in groupby(selected, key=lambda item: item.category):
+        quote_texts = tuple(item.text for item in items)
+        inference = " ".join(infer_section(category, quote_texts).split())
+        if not inference:
+            raise ValueError(f"Missing inference for category {category!r}")
+        inferences[category] = inference
+    return _render_report(selected, report_date, inferences)
+
+
+def _render_report(
+    selected: list[ReportQuote], report_date: date, inferences: Mapping[str, str]
+) -> str:
+    start = report_date - timedelta(days=14)
+    end = report_date - timedelta(days=1)
     sections = [f"# Media Quotes Intelligence ({start.isoformat()} to {end.isoformat()})"]
     if not selected:
         sections.append("No eligible verified quotes for this period.")
 
     for category, items in groupby(selected, key=lambda item: item.category):
         sections.append(f"## {_markdown_label(category)}")
+        if category in inferences:
+            sections.append(f"**Inference** {_markdown_label(inferences[category])}")
         for item in items:
             longest_run = max((len(run) for run in re.findall(r"`+", item.text)), default=0)
             fence = "`" * max(3, longest_run + 1)
