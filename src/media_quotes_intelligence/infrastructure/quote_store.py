@@ -162,20 +162,28 @@ def read_quote_history(engine: Engine, quote_id: int) -> list[RowMapping]:
         """), {"quote_id": quote_id}).mappings())
 
 
-def read_report_quotes(engine: Engine, quote_ids: list[int]) -> list[RowMapping]:
-    """Read each selected quote with its most recent accepted article snapshot."""
-    if not quote_ids:
+def read_report_quotes(
+    engine: Engine, quote_ids: list[int] | None = None
+) -> list[RowMapping]:
+    """Read verified quotes with their latest evidence and report decisions."""
+    if quote_ids == []:
         return []
     with engine.connect() as connection:
         return list(connection.execute(text("""
             SELECT DISTINCT ON (q.id)
                    q.id AS quote_id, q.text, s.name AS source_name, a.canonical_url,
-                   r.headline, r.publication_name, r.published_at
+                   r.headline, r.publication_name, r.published_at,
+                   decision.category, decision.superseded
             FROM quotes q
             JOIN articles a ON a.id = q.article_id
             JOIN sources s ON s.id = a.source_id
             JOIN quote_verifications v ON v.quote_id = q.id AND v.outcome = 'accepted'
             JOIN article_retrievals r ON r.id = v.retrieval_id
-            WHERE q.id = ANY(CAST(:quote_ids AS bigint[]))
+            LEFT JOIN LATERAL (
+                SELECT category, superseded FROM quote_report_decisions
+                WHERE quote_id = q.id ORDER BY id DESC LIMIT 1
+            ) decision ON true
+            WHERE (CAST(:quote_ids AS bigint[]) IS NULL AND decision.category IS NOT NULL)
+               OR q.id = ANY(CAST(:quote_ids AS bigint[]))
             ORDER BY q.id, v.checked_at DESC, v.id DESC
         """), {"quote_ids": quote_ids}).mappings())
