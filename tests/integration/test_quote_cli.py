@@ -150,3 +150,24 @@ def test_cli_writes_rolling_report_from_postgresql(tmp_path: Path) -> None:
     assert "## International Support" in markdown
     assert "- **Publication** BBC demo fixture" in markdown
     assert markdown.count(candidate) == 1
+
+
+def test_cli_opt_in_inference_requires_an_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    output = tmp_path / "report.md"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "media_quotes_intelligence", "quote-report",
+            "--date", "2026-11-16", "--decisions", str(tmp_path / "decisions.json"),
+            "--output", str(output), "--openai-model", "test-model",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 2
+    assert "OPENAI_API_KEY" in result.stderr
+    assert not output.exists()

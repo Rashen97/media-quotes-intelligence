@@ -101,7 +101,17 @@ def _read_report_decisions(path: Path) -> dict[int, tuple[str, bool]]:
 
 
 def quote_report(argv: list[str]) -> int:
-    from media_quotes_intelligence.pipeline.reporting import ReportQuote, render_rolling_report
+    import httpx
+
+    from media_quotes_intelligence.infrastructure.openai_inference import (
+        InferenceError,
+        OpenAISectionInference,
+    )
+    from media_quotes_intelligence.pipeline.reporting import (
+        ReportQuote,
+        generate_report_with_inferences,
+        render_rolling_report,
+    )
 
     parser = argparse.ArgumentParser(
         prog="python -m media_quotes_intelligence quote-report",
@@ -110,9 +120,15 @@ def quote_report(argv: list[str]) -> int:
     parser.add_argument("--date", type=date.fromisoformat, required=True, help="Report date")
     parser.add_argument("--decisions", type=Path, required=True, help="JSON quote decisions")
     parser.add_argument("--output", type=Path, required=True, help="New Markdown output file")
+    parser.add_argument("--openai-model", help="Enable section inferences using this OpenAI model")
     args = parser.parse_args(argv)
     if args.date < date.min + timedelta(days=14):
         parser.error("Report date must allow a full 14-day window.")
+    if args.output.exists():
+        parser.error(f"Report output already exists: {args.output}")
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if args.openai_model is not None and (not args.openai_model.strip() or not api_key):
+        parser.error("Provide a model name and set OPENAI_API_KEY to enable inference.")
     try:
         decisions = _read_report_decisions(args.decisions)
     except (OSError, ValueError) as error:
@@ -140,9 +156,18 @@ def quote_report(argv: list[str]) -> int:
         )
         for row in rows
     ]
+    if args.openai_model is not None:
+        try:
+            with httpx.Client() as client:
+                infer_section = OpenAISectionInference(client, api_key, args.openai_model.strip())
+                report = generate_report_with_inferences(quotes, args.date, infer_section)
+        except (InferenceError, ValueError) as error:
+            parser.error(f"Could not generate report inferences: {error}")
+    else:
+        report = render_rolling_report(quotes, args.date)
     try:
         with args.output.open("x", encoding="utf-8", newline="") as output:
-            output.write(render_rolling_report(quotes, args.date))
+            output.write(report)
     except OSError as error:
         parser.error(f"Could not write report: {error}")
     print(f"Report written to {args.output}")

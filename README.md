@@ -79,3 +79,10 @@ accepted verification for each selected quote. Category and superseded
 decisions are supplied manually for this demo. Use a new output path for
 each run.
 
+For optional AI section inferences, set `OPENAI_API_KEY` in your environment
+and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`
+with a Responses API model available to your account. The command sends each
+section's category and eligible quote text to OpenAI. Use synthetic material
+or excerpts you have permission to send. With the flag omitted, quoting and
+Markdown generation run without an LLM request.
+
