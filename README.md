@@ -13,6 +13,15 @@ processing run.
 AI may assess relevance and draft clearly labelled report inferences.
 The article supplies the verified wording, which the report preserves.
 
+## BBC coverage
+
+BBC article discovery, parsing, and exact quote verification have been checked
+against manually saved BBC pages. The repository demo uses synthetic fixtures
+and runs without network access or credentials.
+
+Live BBC ingestion remains pending an access method that the BBC permits for
+this use. See the [source access policy](docs/SOURCE_POLICY.md).
+
 ## Run the offline BBC demo
 
 From the repository root, run this in the configured Python 3.12 Conda

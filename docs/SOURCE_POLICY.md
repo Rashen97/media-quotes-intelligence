@@ -7,10 +7,11 @@ for development checks. Automated collection from BBC News is pending an access
 review. The HTTP fetcher is covered by simulated responses and has no scheduled
 or command-line entry point.
 
-On 30 November 2026, the automated research tool was denied access to the BBC UK
-topic page and the current UK terms page under the BBC's robots rules for that
-crawler. That observation applies to that crawler. The rules applicable to this
-project's client and the terms for its intended use still need verification.
+On 30 November 2026, we retrieved BBC UK's public robots.txt directly. It blocks
+OAI-SearchBot and ChatGPT-User and states the BBC's restrictions on scraping,
+crawling, and systematic extraction. We did not send an automated request for
+an article. Live BBC ingestion requires an access method that the BBC permits
+for this project's intended use.
 
 Before scheduling BBC requests, confirm that the intended acquisition and use
 are permitted under the applicable terms or a publisher agreement. Check the
