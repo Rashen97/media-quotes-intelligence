@@ -1,0 +1,1 @@
+"""Publisher-specific article adapters."""
