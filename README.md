@@ -13,14 +13,17 @@ processing run.
 AI may assess relevance and draft clearly labelled report inferences.
 The article supplies the verified wording, which the report preserves.
 
-## BBC coverage
+## Source coverage
 
 BBC article discovery, parsing, and exact quote verification have been checked
 against manually saved BBC pages. The repository demo uses synthetic fixtures
 and runs without network access or credentials.
 
-Live BBC ingestion remains pending an access method that the BBC permits for
-this use. See the [source access policy](docs/SOURCE_POLICY.md).
+Reuters article parsing and exact quote verification are covered by synthetic
+fixtures. Compatibility with Reuters article pages has yet to be verified.
+
+Live ingestion for BBC and Reuters remains pending approved access to article
+text. See the [source access policy](docs/SOURCE_POLICY.md).
 
 ## Run the offline BBC demo
 
