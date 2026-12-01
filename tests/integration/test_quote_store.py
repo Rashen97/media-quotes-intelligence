@@ -17,6 +17,7 @@ def test_persists_quote_and_reads_its_verification_history() -> None:
 
     from media_quotes_intelligence.infrastructure.quote_store import (
         ArticleEvidence,
+        list_verified_quotes,
         read_quote_history,
         record_quote_check,
     )
@@ -101,6 +102,13 @@ def test_persists_quote_and_reads_its_verification_history() -> None:
         assert current["decided_at"].utcoffset() is not None
         assert previous["category"] == "International Support"
         assert previous["superseded"] is False
+        summary = next(
+            row for row in list_verified_quotes(engine, limit=100, offset=0)
+            if row["quote_id"] == quote_id
+        )
+        assert summary["text"] == candidate
+        assert summary["category"] == "Peace Initiatives"
+        assert summary["superseded"] is True
         with pytest.raises(ValueError, match="No verified quote"):
             record_report_decision(
                 engine, 2**63 - 1, category="International Support", superseded=False,

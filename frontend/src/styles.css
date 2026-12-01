@@ -178,6 +178,7 @@ nav button[aria-current] { background: #2a3549; color: white; border-color: #374
 .secondary:hover { background: #e0e5ee; }
 
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin: 16px 0; }
+.overview-message { margin-top: 16px; }
 .metric, .card { background: white; border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 2px 4px #29314906; }
 .metric { padding: 16px 18px; }
 .metric span, .metric small { display: block; color: var(--muted); }
@@ -226,6 +227,12 @@ tbody tr { transition: background .15s; }
 tbody tr:hover { background: #f6f8fd; }
 .quote-link { color: #273967; border: 0; padding: 0; text-align: left; background: transparent; font-weight: 700; }
 .quote-link:hover { text-decoration: underline; }
+.quote-link { white-space: pre-wrap; }
+.pagination { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.quote-history { border-top: 1px solid var(--line); padding-top: 13px; }
+.quote-history ol { padding-inline-start: 22px; }
+.quote-history li { margin-bottom: 10px; overflow-wrap: anywhere; }
+.quote-history li span { display: block; color: var(--muted); font-size: .85rem; }
 .status { display: inline-block; border-radius: 100px; padding: 4px 9px; white-space: nowrap; font-size: .8rem; font-weight: 750; }
 .status.verified, .status.succeeded { background: #e9f4e7; color: #235128; }
 .status.superseded { background: #fbefdb; color: #715124; }
@@ -239,8 +246,13 @@ tbody tr:hover { background: #f6f8fd; }
 .filters input, .filters select { min-width: 0; width: 100%; padding: 9px; border: 1px solid #ccd5e2; border-radius: 7px; background: white; color: #253148; }
 .filters select { appearance: none; padding-right: 25px; background: linear-gradient(45deg, transparent 50%, #52617a 50%) calc(100% - 13px) 50% / 5px 5px no-repeat, linear-gradient(135deg, #52617a 50%, transparent 50%) calc(100% - 8px) 50% / 5px 5px no-repeat, white; }
 .empty { padding: 20px 0; }
-.report-section { margin-top: 25px; }
-.report-section h3 { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.report-actions { margin: 14px 0; }
+.markdown-preview {
+  max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: #f4f6fc; border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px; font-size: .9rem; line-height: 1.55;
+}
+.run-events { margin: 0; padding-inline-start: 18px; }
 blockquote { margin: 12px 0; padding: 12px 14px; border-left: 3px solid #8090ee; background: #f4f6fc; font: 1.16rem/1.5 Georgia, serif; white-space: pre-wrap; }
 cite { display: block; font: .85rem/1.45 Inter, "Segoe UI", sans-serif; margin-top: 6px; color: var(--muted); }
 dialog { width: min(540px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 18px; color: #172032; padding: 22px; box-shadow: 0 18px 65px #12203945; }
