@@ -9,29 +9,22 @@ from media_quotes_intelligence.pipeline.quotes import detect_quote_candidates
 
 
 @pytest.mark.parametrize(
-    ("source", "expected_quotes", "expected_misses", "expected_extras"),
+    ("source", "expected_quotes"),
     [
         (
             "bbc",
             ("“We’ll continue  deliveries through December.”",
              "“The minister called it “urgent” and requested a vote.”"),
-            ("“The minister called it “urgent” and requested a vote.”",),
-            ("“urgent”",),
         ),
         (
             "reuters",
             ('"A second shipment is due in December."',
              "“We labelled this ‘priority’ for winter.”",
              "‘The agreement will be reviewed next week.’"),
-            ("‘The agreement will be reviewed next week.’",),
-            (),
         ),
     ],
 )
-def test_labelled_quote_coverage_baseline(
-    source: str, expected_quotes: tuple[str, ...], expected_misses: tuple[str, ...],
-    expected_extras: tuple[str, ...],
-) -> None:
+def test_labelled_quote_coverage(source: str, expected_quotes: tuple[str, ...]) -> None:
     path = Path(__file__).resolve().parents[1] / "fixtures" / f"{source}_quote_coverage.html"
     html = path.read_text(encoding="utf-8")
     block = "<p>" if source == "bbc" else '<div data-testid="paragraph-background">'
@@ -49,8 +42,7 @@ def test_labelled_quote_coverage_baseline(
     expected = Counter(expected_quotes)
 
     assert len(article.paragraphs) >= 250
-    assert expected - actual == Counter(expected_misses)
-    assert actual - expected == Counter(expected_extras)
+    assert actual == expected
     for candidate in detected:
         paragraph = article.paragraphs[candidate.paragraph_index]
         assert paragraph[candidate.start_offset:candidate.end_offset] == candidate.text

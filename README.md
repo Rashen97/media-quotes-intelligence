@@ -57,19 +57,17 @@ processing run.
 AI may assess relevance and draft clearly labelled report inferences.
 The article supplies the verified wording, which the report preserves.
 
-### Quote coverage baseline
+### Quote coverage
 
 Two labelled synthetic articles exercise the BBC and Reuters parsers and the
 candidate extractor. Each test adds 250 unquoted background paragraphs. Of five
-labelled quotations, the extractor finds three and produces one extra
-candidate. It finds the inner word in a same-style nested quotation and misses
-the full outer passage. It also misses the standalone single-quoted passage.
-The detected candidates preserve their exact text and offsets. Neither
-unrelated page text nor unmatched cross-paragraph punctuation produced a
-candidate in these fixtures.
-
-This baseline measures extraction on the labelled fixtures. Relevance is checked
-separately.
+labelled quotations, the baseline extractor found three and produced one
+extra candidate. The updated extractor finds all five with no extras. It
+keeps the outer passage in a nested curly double quotation, recognises curly
+single-quoted passages, and preserves exact text and offsets. Unrelated page
+text and cross-paragraph fragments are excluded in these fixtures. These
+results measure extraction on the labelled examples. The relevance check
+runs separately.
 
 ## Source coverage
 
@@ -137,7 +135,7 @@ parsing error.
 
 ### Detect and assess candidate quotes
 
-To detect explicitly double-quoted passages automatically, run:
+To detect explicitly quoted passages automatically, run:
 
 ```powershell
 conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-scan tests/fixtures/bbc_article.html
