@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -313,3 +314,29 @@ def test_offline_run_reuses_quote_after_report_failure(
         assert (failure.status, failure.outcome) == ("failed", "failed")
     finally:
         engine.dispose()
+
+
+def test_daily_run_uses_utc_filename_and_preserves_existing_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from media_quotes_intelligence import __main__ as cli
+
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("MQI_REPORT_DIR", str(reports))
+    calls = []
+
+    def run_batch(args: list[str]) -> int:
+        calls.append(args)
+        Path(args[-1]).write_text("Complete report", encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(cli, "run_offline_batch", run_batch)
+    utc_date = datetime.now(UTC).date().isoformat()
+    args = ["--manifest", "fixture.json"]
+    assert cli.run_offline_daily(args) == 0
+    output = reports / f"{utc_date}-offline.md"
+    assert calls == [["--manifest", "fixture.json", "--date", utc_date, "--output", str(output)]]
+    assert cli.run_offline_daily(args) == 0
+    assert len(calls) == 1
+    assert output.read_text(encoding="utf-8") == "Complete report"
+    assert "Daily report already exists" in capsys.readouterr().out

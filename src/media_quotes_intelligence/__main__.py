@@ -476,6 +476,35 @@ def run_offline_batch(argv: list[str]) -> int:
     return 0
 
 
+def run_offline_daily(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence offline-daily",
+        description="Run the offline fixture pipeline once for a UTC report date.",
+    )
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--date", type=date.fromisoformat, help="Report date (default: today in UTC)")
+    parser.add_argument(
+        "--reports-dir", type=Path, default=Path(os.environ.get("MQI_REPORT_DIR", "reports")),
+    )
+    args = parser.parse_args(argv)
+    report_date = args.date if args.date is not None else datetime.now(UTC).date()
+    if report_date < date.min + timedelta(days=14):
+        parser.error("Report date must allow a full 14-day window.")
+
+    output = args.reports_dir / f"{report_date.isoformat()}-offline.md"
+    if not output.is_symlink() and output.is_file():
+        print(f"Daily report already exists: {output}")
+        return 0
+    try:
+        args.reports_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        parser.error(f"Could not prepare report directory: {error}")
+    return run_offline_batch([
+        "--manifest", str(args.manifest), "--date", report_date.isoformat(),
+        "--output", str(output),
+    ])
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:1] == ["quote-history"]:
@@ -490,12 +519,14 @@ def main() -> int:
         return scan_article_quotes(argv[1:])
     if argv[:1] == ["offline-run"]:
         return run_offline_batch(argv[1:])
+    if argv[:1] == ["offline-daily"]:
+        return run_offline_daily(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
         epilog=(
             "Commands: quote-history, quote-decision, quote-propose, quote-report, "
-            "quote-scan, offline-run. "
+            "quote-scan, offline-run, offline-daily. "
             "Use --help after a command."
         ),
     )
