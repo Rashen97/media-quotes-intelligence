@@ -59,9 +59,13 @@ When finished, stop the two servers with Ctrl+C and run
 
 The labelled report test checks whether current quotations appear verbatim,
 superseded quotations remain in storage, and irrelevant or uncertain
-candidates stay out of the report. Inference tests use simulated responses
-and check that only eligible quotes are passed to the model. Real publisher
-coverage, historical backfill, and live model quality remain unverified.
+candidates stay out of the report. Automated inference tests use simulated
+responses and check that only eligible quotes reach the model. A separate
+real OpenAI run on synthetic material assessed five candidates, saved two,
+and generated a two-sentence inference. Review confirmed that both sentences
+were supported by the selected quotes. See the
+[synthetic model draft](docs/examples/synthetic-model-draft.md). Real publisher
+coverage, historical backfill, and broader model quality remain unverified.
 See [AI usage](AI_USAGE.md) for how AI assisted development and how the work
 was checked.
 

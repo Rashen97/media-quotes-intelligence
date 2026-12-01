@@ -20,5 +20,13 @@ decisions, and draft section inferences. A proposal requires review before
 it becomes a stored decision. The model receives selected inputs only.
 Deterministic code checks the original passage, saves the exact wording,
 filters the report period, and renders quote metadata. Offline tests use
-labelled decisions or simulated API responses. Live model quality was not
-validated as part of the handover.
+labelled decisions or simulated API responses.
+
+The project author ran one real `gpt-6.2-astra` check against synthetic BBC-
+and Reuters-style fixtures. Codex inspected the resulting draft, confirmed
+that it preserved both stored passages, and checked its two-sentence
+inference against the selected quotes. The inference described the
+December deliveries as expected or planned and stated that delivery was
+unconfirmed. The model proposed a shared category and no supersession.
+The [saved example](docs/examples/synthetic-model-draft.md) documents this
+single run.
