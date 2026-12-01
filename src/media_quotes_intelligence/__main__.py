@@ -290,7 +290,12 @@ def _read_local_article(
 
 
 def _fixture_evidence(
-    source: str, raw_html: bytes, retrieved_at: datetime, article: BBCArticle | ReutersArticle
+    source: str,
+    raw_html: bytes,
+    retrieved_at: datetime,
+    article: BBCArticle | ReutersArticle,
+    *,
+    canonical_url: str | None = None,
 ) -> "ArticleEvidence":
     from media_quotes_intelligence.infrastructure.quote_store import ArticleEvidence
 
@@ -299,7 +304,7 @@ def _fixture_evidence(
     return ArticleEvidence(
         source_slug=f"fixture-{source}",
         source_name=f"{source_name} demo fixture",
-        canonical_url=fixture_uri,
+        canonical_url=canonical_url or fixture_uri,
         retrieved_url=fixture_uri,
         retrieved_at=retrieved_at,
         headline=article.headline,
@@ -505,6 +510,52 @@ def run_offline_daily(argv: list[str]) -> int:
     ])
 
 
+def review_offline_selection(
+    parser: argparse.ArgumentParser,
+    selected: list[tuple[dict, bytes, datetime, BBCArticle | ReutersArticle]],
+    model: str,
+    api_key: str,
+    save: bool,
+) -> None:
+    import httpx
+
+    from media_quotes_intelligence.infrastructure.openai_inference import (
+        InferenceError,
+        OpenAIQuoteRelevance,
+    )
+    from media_quotes_intelligence.pipeline.relevance import assess_article_quotes
+
+    reviewed = []
+    try:
+        with httpx.Client() as client:
+            assessor = OpenAIQuoteRelevance(client, api_key, model)
+            for result, raw_html, retrieved_at, article in selected:
+                assessments = assess_article_quotes(article.headline, article.paragraphs, assessor)
+                result["quotes"] = [
+                    {**asdict(candidate), "relevance": asdict(decision), "quote_id": None}
+                    for candidate, decision in assessments
+                ]
+                reviewed.append((result, raw_html, retrieved_at, article))
+    except (InferenceError, ValueError) as error:
+        parser.error(f"Could not assess selected quotes: {error}")
+
+    if save:
+        with database_engine(parser) as engine:
+            from media_quotes_intelligence.infrastructure.quote_store import record_quote_check
+
+            for result, raw_html, retrieved_at, article in reviewed:
+                evidence = _fixture_evidence(
+                    result["source"], raw_html, retrieved_at, article, canonical_url=result["url"],
+                )
+                for quote in result["quotes"]:
+                    decision = quote["relevance"]
+                    if decision["status"] == "relevant":
+                        quote["quote_id"] = record_quote_check(
+                            engine, evidence, quote["text"],
+                            relevance_reason=decision["reason"], relevance_model=model,
+                        )
+
+
 def select_offline_articles(argv: list[str]) -> int:
     from media_quotes_intelligence.infrastructure.sources.bbc import discover_bbc_article_urls
     from media_quotes_intelligence.infrastructure.sources.reuters import discover_reuters_article_urls
@@ -516,10 +567,19 @@ def select_offline_articles(argv: list[str]) -> int:
         description="Discover and filter articles from saved publisher pages.",
     )
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--openai-model", help="Assess detected quotes with this model")
+    parser.add_argument("--save-fixture", action="store_true", help="Save relevant quotes")
     args = parser.parse_args(argv)
+    model = args.openai_model.strip() if args.openai_model is not None else ""
+    if args.save_fixture and not model:
+        parser.error("--save-fixture requires relevance assessment with --openai-model.")
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if args.openai_model is not None and (not model or not api_key):
+        parser.error("Provide a model name and set OPENAI_API_KEY to assess relevance.")
     discover = {"bbc": discover_bbc_article_urls, "reuters": discover_reuters_article_urls}
     base = args.manifest.parent
     results = []
+    selected = []
     try:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
         if not isinstance(manifest, list) or not manifest:
@@ -534,18 +594,23 @@ def select_offline_articles(argv: list[str]) -> int:
                 if path is None:
                     results.append({"source": source, "url": url, "status": "unavailable"})
                     continue
-                _, _, article = _read_local_article(parser, base / path, source)
+                raw_html, retrieved_at, article = _read_local_article(parser, base / path, source)
                 reason = select_article_reason(article.headline, article.paragraphs)
-                results.append({
+                result = {
                     "source": source, "url": url, "headline": article.headline,
                     "status": "selected" if reason else "excluded",
                     "reason": reason or "no_matching_topic_terms",
                     "quotes": [
                         asdict(quote) for quote in detect_quote_candidates(article.paragraphs)
-                    ] if reason else [],
-                })
+                    ] if reason and not model else [],
+                }
+                results.append(result)
+                if reason and model:
+                    selected.append((result, raw_html, retrieved_at, article))
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(f"Could not process saved listings: {error}")
+    if model:
+        review_offline_selection(parser, selected, model, api_key, args.save_fixture)
     print(json.dumps(results, indent=2))
     return 0
 

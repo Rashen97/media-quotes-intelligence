@@ -167,6 +167,13 @@ in the same headline or paragraph. The supplied fixture selects two articles
 and excludes two football stories. Selection is keyword-based and may miss
 articles that refer to the topic indirectly.
 
+Set `OPENAI_API_KEY` and pass `--openai-model MODEL_ID` to assess quotes from
+selected articles. Add `--save-fixture` with `DATABASE_URL` configured to
+save relevant quotes. The listing URL is retained as the article reference.
+The audit record identifies the input as a local snapshot and records the
+relevance reason and model. The included listings use fictional URLs.
+Use synthetic material or content you have permission to send to the model.
+
 To detect explicitly quoted passages automatically, run:
 
 ```powershell
