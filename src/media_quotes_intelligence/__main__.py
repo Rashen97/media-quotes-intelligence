@@ -505,6 +505,51 @@ def run_offline_daily(argv: list[str]) -> int:
     ])
 
 
+def select_offline_articles(argv: list[str]) -> int:
+    from media_quotes_intelligence.infrastructure.sources.bbc import discover_bbc_article_urls
+    from media_quotes_intelligence.infrastructure.sources.reuters import discover_reuters_article_urls
+    from media_quotes_intelligence.pipeline.article_selection import select_article_reason
+    from media_quotes_intelligence.pipeline.quotes import detect_quote_candidates
+
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence offline-select",
+        description="Discover and filter articles from saved publisher pages.",
+    )
+    parser.add_argument("--manifest", type=Path, required=True)
+    args = parser.parse_args(argv)
+    discover = {"bbc": discover_bbc_article_urls, "reuters": discover_reuters_article_urls}
+    base = args.manifest.parent
+    results = []
+    try:
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
+        if not isinstance(manifest, list) or not manifest:
+            raise ValueError("Expected a nonempty list of saved publisher listings.")
+        for entry in manifest:
+            source = entry["source"]
+            if source not in discover or not isinstance(entry["articles"], dict):
+                raise ValueError("Each listing needs a supported source and an article path map.")
+            listing = (base / entry["listing"]).read_text(encoding="utf-8-sig")
+            for url in discover[source](listing):
+                path = entry["articles"].get(url)
+                if path is None:
+                    results.append({"source": source, "url": url, "status": "unavailable"})
+                    continue
+                _, _, article = _read_local_article(parser, base / path, source)
+                reason = select_article_reason(article.headline, article.paragraphs)
+                results.append({
+                    "source": source, "url": url, "headline": article.headline,
+                    "status": "selected" if reason else "excluded",
+                    "reason": reason or "no_matching_topic_terms",
+                    "quotes": [
+                        asdict(quote) for quote in detect_quote_candidates(article.paragraphs)
+                    ] if reason else [],
+                })
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.error(f"Could not process saved listings: {error}")
+    print(json.dumps(results, indent=2))
+    return 0
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:1] == ["quote-history"]:
@@ -521,12 +566,14 @@ def main() -> int:
         return run_offline_batch(argv[1:])
     if argv[:1] == ["offline-daily"]:
         return run_offline_daily(argv[1:])
+    if argv[:1] == ["offline-select"]:
+        return select_offline_articles(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
         epilog=(
             "Commands: quote-history, quote-decision, quote-propose, quote-report, "
-            "quote-scan, offline-run, offline-daily. "
+            "quote-scan, offline-run, offline-daily, offline-select. "
             "Use --help after a command."
         ),
     )

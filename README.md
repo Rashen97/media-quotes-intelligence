@@ -153,6 +153,20 @@ parsing error.
 
 ### Detect and assess candidate quotes
 
+Run discovery and deterministic article selection over mixed saved BBC and
+Reuters listings:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence offline-select --manifest tests/fixtures/offline_selection_manifest.json
+```
+
+The manifest maps discovered URLs to saved files and has no relevance labels.
+The command prints selection reasons and extracts candidates from matching
+articles. The filter looks for a Ukraine reference and a war-related term
+in the same headline or paragraph. The supplied fixture selects two articles
+and excludes two football stories. Selection is keyword-based and may miss
+articles that refer to the topic indirectly.
+
 To detect explicitly quoted passages automatically, run:
 
 ```powershell
