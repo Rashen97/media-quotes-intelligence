@@ -1,7 +1,51 @@
-Media Quotes Intelligence is a planned system for collecting and verifying
-quotations about Russia’s war on Ukraine. The initial sources are Reuters
-and BBC, with historical coverage starting on 1 October 2026. The system
-will generate a daily Markdown report covering the previous 14 days.
+# Media Quotes Intelligence
+
+Media Quotes Intelligence verifies, stores, and reports quotations about
+Russia’s war on Ukraine. The runnable demo uses BBC and Reuters fixtures.
+Automated publisher access and the backfill from 1 October 2026 remain pending.
+
+## Reviewer quickstart
+
+Prerequisites are Python 3.12, Node.js 24 with npm, and a running Docker
+engine. Run the commands from the root of a fresh checkout. The PostgreSQL
+credentials below are for the disposable localhost demo database.
+
+```powershell
+python -m venv .venv
+$demoPython = '.\.venv\Scripts\python.exe'
+& $demoPython -m pip install -e ".[api,database,test]"
+docker run --rm --name mqi-review-db -d -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=mqi_review_demo -e POSTGRES_DB=mqi_review postgres:17
+docker logs -f mqi-review-db
+```
+
+Wait for PostgreSQL to finish initialization and accept connections, then
+press Ctrl+C to leave the log viewer. The database keeps running.
+
+```powershell
+$env:DATABASE_URL = 'postgresql+psycopg://postgres:mqi_review_demo@127.0.0.1:55432/mqi_review'
+& $demoPython -m alembic upgrade head
+& $demoPython -m media_quotes_intelligence offline-daily --manifest tests/fixtures/offline_manifest.json --date 2026-11-16
+& $demoPython -m uvicorn media_quotes_intelligence.dashboard_api:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+Leave the API running. In a second PowerShell terminal at the repository root:
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run dev
+```
+
+Open the local URL printed by Vite. The demo should show one verified BBC
+fixture quote, its verification run, and `2026-11-16-offline.md`. The Reuters
+candidate is labelled uncertain in this manifest and is omitted from that
+report. The fixed report date keeps the fixture publications in the 14-day
+window. No publisher or LLM credentials are used by the demo.
+
+If port 8000 is already in use, choose another `--port` for Uvicorn and set
+`MQI_API_TARGET` to the matching URL in the Vite terminal before starting it.
+
+When finished, stop the two servers with Ctrl+C and run
+`docker stop mqi-review-db` to remove the disposable database container.
 
 ## Verification principle
 
@@ -34,9 +78,8 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-Open the local URL printed by Vite. The dashboard includes quote search and
-filters, a downloadable sample report, and sample processing logs. It uses
-stored PostgreSQL data for Overview, Quote database, and Run Logs.
+Open the local URL printed by Vite. Overview, Quote database, and Run Logs
+use stored PostgreSQL records. The dashboard supports quote search and filters.
 Overview charts quote extraction over the latest 14 UTC dates.
 The Reports tab previews and downloads
 generated Markdown files. Restart Vite after pulling the dashboard changes
