@@ -42,7 +42,7 @@ def database_engine(parser: argparse.ArgumentParser) -> Iterator["Engine"]:
         parser.error('Install database support with python -m pip install -e ".[database]".')
 
     try:
-        engine = create_engine(url, hide_parameters=True)
+        engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
     except ImportError:
         parser.error('Install database support with python -m pip install -e ".[database]".')
     except (SQLAlchemyError, ValueError):
