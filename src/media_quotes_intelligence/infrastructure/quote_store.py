@@ -183,6 +183,33 @@ def read_quote_history(engine: Engine, quote_id: int) -> list[RowMapping]:
         """), {"quote_id": quote_id}).mappings())
 
 
+def list_verified_quotes(engine: Engine, *, limit: int, offset: int) -> list[RowMapping]:
+    """Return a stable page of quotes with their latest accepted metadata."""
+    with engine.connect() as connection:
+        return list(connection.execute(text("""
+            SELECT q.id AS quote_id, q.text, q.extracted_at, s.slug AS source_slug,
+                   s.name AS source_name, a.canonical_url, latest.headline,
+                   latest.publication_name, latest.published_at,
+                   decision.category, decision.superseded
+            FROM quotes q
+            JOIN articles a ON a.id = q.article_id
+            JOIN sources s ON s.id = a.source_id
+            JOIN LATERAL (
+                SELECT r.headline, r.publication_name, r.published_at
+                FROM quote_verifications v
+                JOIN article_retrievals r ON r.id = v.retrieval_id
+                WHERE v.quote_id = q.id AND v.outcome = 'accepted'
+                ORDER BY v.checked_at DESC, v.id DESC LIMIT 1
+            ) latest ON true
+            LEFT JOIN LATERAL (
+                SELECT category, superseded FROM quote_report_decisions
+                WHERE quote_id = q.id ORDER BY id DESC LIMIT 1
+            ) decision ON true
+            ORDER BY latest.published_at DESC, q.id DESC
+            LIMIT :limit OFFSET :offset
+        """), {"limit": limit, "offset": offset}).mappings())
+
+
 def read_report_quotes(
     engine: Engine, quote_ids: list[int] | None = None
 ) -> list[RowMapping]:

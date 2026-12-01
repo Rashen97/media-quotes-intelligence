@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = ["beautifulsoup4", "httpx"]
 
 [project.optional-dependencies]
+api = ["fastapi", "uvicorn"]
 database = ["alembic", "psycopg[binary]", "sqlalchemy"]
 test = ["pytest"]
 

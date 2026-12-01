@@ -39,6 +39,19 @@ filters, a downloadable sample report, and sample processing logs. It uses
 synthetic demo data. The PostgreSQL-backed pipeline is available through the
 terminal commands below.
 
+### Start the read-only dashboard API
+
+After [migrating PostgreSQL](docs/DATA_MODEL.md#apply-the-initial-migration)
+and setting `DATABASE_URL`, run:
+
+```powershell
+conda run --name media-quotes-py312 python -m pip install -e ".[api,database]"
+conda run --name media-quotes-py312 python -m uvicorn media_quotes_intelligence.dashboard_api:create_app --factory --host 127.0.0.1
+```
+
+Open `http://127.0.0.1:8000/docs` to try the stored quote and verification
+history endpoints. The React dashboard still uses its synthetic dataset.
+
 ## Run the offline quote verification demo
 
 From the repository root, run this in the configured Python 3.12 Conda
