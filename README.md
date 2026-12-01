@@ -209,6 +209,14 @@ skips the run. A scheduler should run from the repository root, provide
 `DATABASE_URL`, and avoid overlapping invocations. The command itself
 uses local fixtures.
 
+If PostgreSQL is down before the batch starts, each connection attempt has
+a five-second timeout. The command exits with code `2` and writes no report.
+Its error is available in the scheduler's output
+log. There is no new database audit record until the database is reachable.
+Once PostgreSQL is accepting connections, rerun the same command for the
+same report date. The retry can create the report, and a later invocation
+skips it once the file exists.
+
 For optional AI section inferences, set `OPENAI_API_KEY` in your environment
 and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`
 with a Responses API model available to your account. The command sends each
