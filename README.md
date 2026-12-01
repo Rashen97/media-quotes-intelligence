@@ -79,6 +79,36 @@ processing run.
 AI may assess relevance and draft clearly labelled report inferences.
 The article supplies the verified wording, which the report preserves.
 
+## Architecture and design decisions
+
+```mermaid
+flowchart LR
+    Pages["Saved BBC and Reuters pages"] --> Select["Discover, select and parse"]
+    Select --> Detect["Detect candidate passages"]
+    Detect --> Verify["Check exact text and paragraph offsets"]
+    Verify --> Assess["Assess relevance"]
+    Assess -->|"Relevant and verified"| DB[("PostgreSQL: quotes, evidence and run logs")]
+    DB --> Report["14-day Markdown report"]
+    DB --> API["Read-only FastAPI"]
+    Report --> API --> UI["React dashboard"]
+    Model["Optional OpenAI"] -.-> Assess
+    Model -.-> Review["Draft category and supersession proposals"]
+    Review -->|"Approved decision"| DB
+    Model -.->|"Section inference"| Report
+```
+
+| Concern | Design choice and trade-off |
+| --- | --- |
+| AI and pipeline | Deterministic extraction, exact-match verification, and report rendering protect the source wording. AI can assess relevance, propose decisions, and draft inferences. Supersession proposals require review before changing report eligibility. |
+| Retrieval and context | PostgreSQL joins link selected quotes to source metadata and verification evidence. Section inferences receive only that section's eligible quotes. The relevance check receives the candidate, its paragraph, and the headline. |
+| Reliability | The CLI bounds database connection waits. An offline batch records failure stages, and retries reuse quote IDs. Reports are published as complete files with no overwrite. A database outage before the run starts is recorded by the calling scheduler rather than PostgreSQL. |
+| Auditability | Source and article identifiers, run IDs, exact offsets, and content fingerprints trace saved quotes to the snapshot used. Decision history retains changes to category and supersession. Replaying verification requires the original snapshot. |
+| Scalability | The read-only API pages quote results and the database indexes key lookup paths. The CLI processes its batch synchronously. Throughput under production volumes has yet to be measured. |
+| Cost and tokens | The topic filter runs before model assessment. Model calls are opt-in and have output token limits. The repeatable offline demo uses supplied decisions, which avoids API usage. |
+
+See the [architecture notes](docs/ARCHITECTURE.md) and
+[data model](docs/DATA_MODEL.md) for details.
+
 ### Quote coverage
 
 Two labelled synthetic articles exercise the BBC and Reuters parsers and the
@@ -104,6 +134,10 @@ Live ingestion for BBC and Reuters remains pending approved access to article
 text. See the [source access policy](docs/SOURCE_POLICY.md).
 
 ## Run the dashboard
+
+![Media Quotes Intelligence dashboard showing quote activity and source coverage](docs/images/dashboard-overview.png)
+
+Dashboard overview populated with synthetic BBC and Reuters fixture quotes.
 
 From the repository root, start the React and TypeScript dashboard:
 
@@ -132,6 +166,9 @@ conda run --name media-quotes-py312 python -m uvicorn media_quotes_intelligence.
 Open `http://127.0.0.1:8000/docs` to try the stored quote and verification
 history endpoints. To populate the Quote database tab, run the offline
 pipeline or save a fixture quote with the commands below.
+
+See [`.env.example`](.env.example) for the configuration variables. The
+commands read values from the shell environment.
 
 Reports are read from `reports/` by default. To show a generated report
 in the dashboard, create that directory and pass a dated path such as
@@ -303,4 +340,3 @@ supplied newer quotes with their IDs and publication timestamps. Use only
 synthetic material or material you have permission to send. The command
 prints a draft as JSON. Review it before recording a decision with
 `quote-decision`.
-
