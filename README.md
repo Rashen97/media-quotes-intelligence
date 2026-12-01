@@ -174,6 +174,14 @@ The audit record identifies the input as a local snapshot and records the
 relevance reason and model. The included listings use fictional URLs.
 Use synthetic material or content you have permission to send to the model.
 
+To produce a draft report with proposed categories and section inferences,
+add `--draft-report reports/2026-11-30-draft.md --report-date 2026-11-30`
+to the same command. Create the output directory first. The command prints
+the proposals, including any cited newer quote ID. Existing decisions take
+precedence, and a proposed supersession leaves the quote visible until someone
+records the decision. Use `quote-decision` for approved decisions and
+`quote-report` for the final report.
+
 To detect explicitly quoted passages automatically, run:
 
 ```powershell
