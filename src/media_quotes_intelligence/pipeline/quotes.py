@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from media_quotes_intelligence.domain.verification import is_verbatim_quote
 
 
-QUOTED_PASSAGE = re.compile(r'“[^“”]*”|"[^"]*"')
+DOUBLE_CURLY_MARK = re.compile(r"[“”]")
+OTHER_QUOTED_PASSAGE = re.compile(r'''"[^"]*"|‘(?:[^‘’]|’(?=\w))*’(?!\w)''')
 
 
 @dataclass(frozen=True)
@@ -16,15 +17,37 @@ class QuoteCandidate:
     end_offset: int
 
 
+def _quote_spans(paragraph: str) -> Iterable[tuple[int, int]]:
+    curly = []
+    depth = 0
+    start = 0
+    for mark in DOUBLE_CURLY_MARK.finditer(paragraph):
+        if mark[0] == "“":
+            if depth == 0:
+                start = mark.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                curly.append((start, mark.end()))
+
+    spans = curly + [match.span() for match in OTHER_QUOTED_PASSAGE.finditer(paragraph)]
+    previous_end = 0
+    for start, end in sorted(spans):
+        if start >= previous_end:
+            yield start, end
+            previous_end = end
+
+
 def detect_quote_candidates(paragraphs: Iterable[str]) -> list[QuoteCandidate]:
-    """Find explicitly double-quoted passages with paragraph-relative offsets."""
+    """Find marked passages with their exact text and paragraph-relative offsets."""
     candidates = []
     for paragraph_index, paragraph in enumerate(paragraphs):
-        for match in QUOTED_PASSAGE.finditer(paragraph):
-            text = match.group()
+        for start, end in _quote_spans(paragraph):
+            text = paragraph[start:end]
             if text[1:-1].strip():
                 candidates.append(
-                    QuoteCandidate(text, paragraph_index, match.start(), match.end())
+                    QuoteCandidate(text, paragraph_index, start, end)
                 )
     return candidates
 

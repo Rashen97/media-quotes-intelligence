@@ -47,6 +47,24 @@ If port 8000 is already in use, choose another `--port` for Uvicorn and set
 When finished, stop the two servers with Ctrl+C and run
 `docker stop mqi-review-db` to remove the disposable database container.
 
+## Assessment walkthrough
+
+1. Open **Quote database** and select “We’ll continue.”. Check its source,
+   article title, publication date, verification run ID, and paragraph offsets.
+2. Open **Run Logs** and locate that run. Its events record relevance and
+   report writing.
+3. Open **Reports**, select `2026-11-16-offline.md`, and find the same passage
+   under International Support. The original punctuation and wording are
+   preserved.
+
+The labelled report test checks whether current quotations appear verbatim,
+superseded quotations remain in storage, and irrelevant or uncertain
+candidates stay out of the report. Inference tests use simulated responses
+and check that only eligible quotes are passed to the model. Real publisher
+coverage, historical backfill, and live model quality remain unverified.
+See [AI usage](AI_USAGE.md) for how AI assisted development and how the work
+was checked.
+
 ## Verification principle
 
 A quotation is accepted only when code verifies that its exact text appears
@@ -56,6 +74,18 @@ processing run.
 
 AI may assess relevance and draft clearly labelled report inferences.
 The article supplies the verified wording, which the report preserves.
+
+### Quote coverage
+
+Two labelled synthetic articles exercise the BBC and Reuters parsers and the
+candidate extractor. Each test adds 250 unquoted background paragraphs. Of five
+labelled quotations, the baseline extractor found three and produced one
+extra candidate. The updated extractor finds all five with no extras. It
+keeps the outer passage in a nested curly double quotation, recognises curly
+single-quoted passages, and preserves exact text and offsets. Unrelated page
+text and cross-paragraph fragments are excluded in these fixtures. These
+results measure extraction on the labelled examples. The relevance check
+runs separately.
 
 ## Source coverage
 
@@ -123,7 +153,7 @@ parsing error.
 
 ### Detect and assess candidate quotes
 
-To detect explicitly double-quoted passages automatically, run:
+To detect explicitly quoted passages automatically, run:
 
 ```powershell
 conda run --name media-quotes-py312 python -m media_quotes_intelligence quote-scan tests/fixtures/bbc_article.html

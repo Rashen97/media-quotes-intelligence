@@ -28,3 +28,12 @@ def test_ignores_blank_quotes_contractions_and_cross_paragraph_quotes() -> None:
     )
 
     assert detect_quote_candidates(paragraphs) == []
+
+
+def test_keeps_apostrophes_inside_curly_single_quoted_passages() -> None:
+    paragraph = "We’ll follow up. She said, ‘Ukraine’s requests haven’t changed.’"
+
+    candidates = detect_quote_candidates([paragraph])
+
+    assert len(candidates) == 1
+    assert candidates[0].text == "‘Ukraine’s requests haven’t changed.’"
