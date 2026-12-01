@@ -50,6 +50,12 @@ def test_requests_section_inference_with_only_category_and_quotes() -> None:
     ("status", "payload", "message"),
     [
         (429, {}, "HTTP 429"),
+        (
+            400,
+            {"error": {"code": "unsupported_parameter", "param": "text.format",
+                       "message": "Sensitive response details"}},
+            r"HTTP 400 \(code=unsupported_parameter, param=text\.format\)\.$",
+        ),
         (200, {"status": "incomplete"}, "did not complete"),
         (200, {"status": "completed", "output": None}, "invalid inference response"),
         (200, {"status": "completed", "output": []}, "no inference text"),

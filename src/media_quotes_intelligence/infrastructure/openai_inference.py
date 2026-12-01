@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
@@ -156,8 +157,19 @@ def _request_text(client: httpx.Client, api_key: str, payload: dict[str, object]
         )
         response.raise_for_status()
     except httpx.HTTPStatusError as error:
+        response = error.response
+        metadata = []
+        try:
+            details = response.json()["error"]
+            for field_name in ("code", "param"):
+                value = details.get(field_name)
+                if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.\[\]]{1,80}", value):
+                    metadata.append(f"{field_name}={value}")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+        diagnostic = f" ({', '.join(metadata)})" if metadata else ""
         raise InferenceError(
-            f"OpenAI inference returned HTTP {error.response.status_code}."
+            f"OpenAI inference returned HTTP {response.status_code}{diagnostic}."
         ) from error
     except httpx.RequestError as error:
         raise InferenceError("OpenAI inference request failed.") from error
