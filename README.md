@@ -25,6 +25,20 @@ fixtures. Compatibility with Reuters article pages has yet to be verified.
 Live ingestion for BBC and Reuters remains pending approved access to article
 text. See the [source access policy](docs/SOURCE_POLICY.md).
 
+## Run the dashboard
+
+From the repository root, start the React and TypeScript dashboard:
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Open the local URL printed by Vite. The dashboard includes quote search and
+filters, a downloadable sample report, and sample processing logs. It uses
+synthetic demo data. The PostgreSQL-backed pipeline is available through the
+terminal commands below.
+
 ## Run the offline quote verification demo
 
 From the repository root, run this in the configured Python 3.12 Conda
