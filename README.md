@@ -36,8 +36,9 @@ npm --prefix frontend run dev
 
 Open the local URL printed by Vite. The dashboard includes quote search and
 filters, a downloadable sample report, and sample processing logs. It uses
-synthetic demo data for Overview. The Quote database and Run Logs tabs read
-PostgreSQL through the local API. The Reports tab previews and downloads
+stored PostgreSQL data for Overview, Quote database, and Run Logs.
+Overview charts quote extraction over the latest 14 UTC dates.
+The Reports tab previews and downloads
 generated Markdown files. Restart Vite after pulling the dashboard changes
 so it picks up the API proxy.
 

@@ -2,6 +2,7 @@ import os
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path as FilePath
 from typing import Annotated
 
@@ -11,6 +12,7 @@ from sqlalchemy import Engine, create_engine
 from media_quotes_intelligence.infrastructure.quote_store import (
     list_verified_quotes,
     list_processing_runs,
+    read_dashboard_overview,
     read_quote_history,
 )
 
@@ -40,6 +42,14 @@ def create_app(engine: Engine | None = None, report_dir: FilePath | None = None)
                 app.state.engine.dispose()
 
     app = FastAPI(title="Media Quotes Intelligence", lifespan=lifespan)
+
+    @app.get("/api/overview")
+    def overview() -> dict:
+        engine = app.state.engine
+        return {
+            **read_dashboard_overview(engine, datetime.now(UTC).date()),
+            "latest_quotes": [dict(row) for row in list_verified_quotes(engine, limit=4, offset=0)],
+        }
 
     @app.get("/api/quotes")
     def quotes(

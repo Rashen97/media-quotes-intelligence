@@ -1,13 +1,17 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+﻿import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { formatDate, quotes, reportDates, type Quote } from './data';
+import { formatDate, type Quote } from './data';
 import { readApi, type QuoteHistory, type StoredQuote } from './api';
 import './styles.css';
 
 const tabs = ['Overview', 'Quote database', 'Reports', 'Run logs'] as const;
 type Tab = typeof tabs[number];
-const categories = [...new Set(quotes.map((quote) => quote.category))].sort();
-const verified = quotes.filter((quote) => quote.status === 'Verified');
+type OverviewData = {
+  totals: { verified: number; superseded: number; categories: number };
+  sources: { name: string; count: number }[];
+  activity: { day: string; count: number }[];
+  latest_quotes: StoredQuote[];
+};
 
 function downloadReport(name: string, markdown: string) {
   const file = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
@@ -19,53 +23,48 @@ function downloadReport(name: string, markdown: string) {
   window.setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
-function Activity() {
-  const dates = Array.from({ length: 14 }, (_, index) => `2026-11-${16 + index}`);
+function Activity({ days }: { days: OverviewData['activity'] }) {
+  const maximum = Math.max(1, ...days.map((day) => day.count));
+  const period = `${formatDate(days[0].day)} – ${formatDate(days[days.length - 1].day)}`;
   return (
     <section className="card activity" aria-labelledby="activity-title">
       <div className="card-heading">
-        <div><h2 id="activity-title">Quote activity</h2><p>Captured passages by publication date</p></div>
+        <div><h2 id="activity-title">Quote activity</h2><p>Newly stored quotes by extraction date (UTC)</p></div>
         <span className="date-badge">14 days</span>
       </div>
-      <div className="plot" role="list" aria-label="Daily quote totals, 16 to 29 November">
-        {dates.map((date, index) => {
-          const daily = quotes.filter((quote) => quote.date === date);
-          const bbc = daily.filter((quote) => quote.source === 'BBC').length;
-          const reuters = daily.length - bbc;
-          return (
-            <div className="plot-day" role="listitem" key={date} title={`${formatDate(date)}: BBC ${bbc}, Reuters ${reuters}`}>
-              <span className="sr-only">{formatDate(date)}: BBC {bbc}, Reuters {reuters}</span>
+      <div className="plot" role="list" aria-label={`Daily quote totals, ${period}`}>
+        {days.map(({ day, count }, index) => (
+            <div className="plot-day" role="listitem" key={day} title={`${formatDate(day)}: ${count} quotes`}>
+              <span className="sr-only">{formatDate(day)}: {count} quotes</span>
               <div className="bar-stack" aria-hidden="true" style={{ animationDelay: `${index * 25}ms` }}>
-                {bbc > 0 && <span className="bar bbc" style={{ height: `${bbc * 48}px` }} />}
-                {reuters > 0 && <span className="bar reuters" style={{ height: `${reuters * 48}px` }} />}
-                {daily.length === 0 && <span className="bar zero" />}
+                {count ? <span className="bar bbc" style={{ height: `${Math.max(3, count / maximum * 96)}px` }} /> : <span className="bar zero" />}
               </div>
-              <span className="plot-date" aria-hidden="true">{index % 2 === 0 || index === 13 ? 16 + index : ''}</span>
+              <span className="plot-date" aria-hidden="true">{index % 2 === 0 || index === days.length - 1 ? Number(day.slice(-2)) : ''}</span>
             </div>
-          );
-        })}
+        ))}
       </div>
-      <div className="legend"><span><i className="swatch bbc" /> BBC</span><span><i className="swatch reuters" /> Reuters</span><span className="legend-month">November 2026</span></div>
+      <div className="legend"><span><i className="swatch bbc" /> Stored quotes</span><span className="legend-month">{period}</span></div>
     </section>
   );
 }
 
-function SourcePanel() {
+function SourcePanel({ sources }: { sources: OverviewData['sources'] }) {
   return <section className="card sources">
-    <h2>Source coverage</h2><p>Offline ingestion checks</p>
-    {(['BBC', 'Reuters'] as const).map((source) => <div className="source-row" key={source}>
-      <div className={`source-mark ${source.toLowerCase()}`}>{source === 'BBC' ? 'B' : 'R'}</div>
-      <div><strong>{source}</strong><small>{source === 'BBC' ? 'Saved page checked' : 'Synthetic fixture checked'}</small></div>
-      <span className="source-count">{quotes.filter((quote) => quote.source === source).length}</span>
+    <h2>Source coverage</h2><p>Stored quote totals by source</p>
+    {sources.length === 0 && <p>No sources have stored quotes yet.</p>}
+    {sources.map(({ name, count }) => <div className="source-row" key={name}>
+      <div className="source-mark bbc" aria-hidden="true">{name.charAt(0)}</div>
+      <div><strong>{name}</strong></div>
+      <span className="source-count">{count}</span>
     </div>)}
-    <div className="source-note"><strong>Live access pending</strong><span>Coverage shown here is synthetic.</span></div>
+    <div className="source-note"><strong>Live access pending</strong><span>Fixture records are labelled by source.</span></div>
   </section>;
 }
 
-function QuoteTable({ onSelect, full, items = quotes }: {
+function QuoteTable({ onSelect, full, items }: {
   onSelect: (quote: Quote) => void;
   full: boolean;
-  items?: Quote[];
+  items: Quote[];
 }) {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('');
@@ -84,7 +83,7 @@ function QuoteTable({ onSelect, full, items = quotes }: {
   const visible = full ? matches : matches.slice(0, 4);
   return <section className="card quote-card" aria-labelledby="quote-title">
     <div className="card-heading">
-      <div><h2 id="quote-title">{full ? 'Quote database' : 'Latest quotes'}</h2><p>{full ? 'Filters apply to the current page of stored quotes.' : 'Inspect sample wording and source records.'}</p></div>
+      <div><h2 id="quote-title">{full ? 'Quote database' : 'Latest quotes'}</h2><p>{full ? 'Filters apply to the current page of stored quotes.' : 'Most recently published stored quotes.'}</p></div>
       <span className="date-badge" aria-live="polite">{visible.length} of {matches.length}</span>
     </div>
     {full && <div className="filters">
@@ -98,11 +97,11 @@ function QuoteTable({ onSelect, full, items = quotes }: {
     {visible.length ? <div className="table-scroll" tabIndex={0} aria-label="Quote results">
       <table><thead><tr><th scope="col">Passage</th><th scope="col">Source</th><th scope="col">Published</th><th scope="col">Status</th></tr></thead>
         <tbody>{visible.map((quote) => <tr key={quote.id}>
-          <td><button className="quote-link" onClick={() => onSelect(quote)}>{quote.stored ? quote.text : `“${quote.text}”`}</button><small>{quote.category}</small></td>
+          <td><button className="quote-link" onClick={() => onSelect(quote)}>{quote.text}</button><small>{quote.category}</small></td>
           <td>{quote.source}</td><td>{formatDate(quote.date)}</td><td><Status value={quote.status} /></td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="empty">No quotes match these filters.</p>}
+    </div> : <p className="empty">{items.length ? 'No quotes match these filters.' : 'No verified quotes are stored yet.'}</p>}
   </section>;
 }
 
@@ -138,7 +137,17 @@ function StoredQuotes({ onSelect }: { onSelect: (quote: Quote) => void }) {
   </section>;
   const { items, next_offset: next } = page.data;
   if (!items.length && offset === 0) return <section className="card"><p>No verified quotes are stored yet.</p></section>;
-  const entries: Quote[] = items.map((item) => ({
+  return <>
+    <QuoteTable items={items.map(toQuote)} onSelect={onSelect} full />
+    <div className="pagination">
+      {offset > 0 && <button className="secondary" onClick={() => load(Math.max(0, offset - quotePageSize))}>Previous page</button>}
+      {next !== null && <button className="secondary" onClick={() => load(next)}>Next page</button>}
+    </div>
+  </>;
+}
+
+function toQuote(item: StoredQuote): Quote {
+  return {
     id: item.quote_id,
     text: item.text,
     source: item.source_name,
@@ -146,15 +155,7 @@ function StoredQuotes({ onSelect }: { onSelect: (quote: Quote) => void }) {
     category: item.category ?? 'Uncategorised',
     article: item.headline,
     status: item.superseded ? 'Superseded' : 'Verified',
-    stored: true,
-  }));
-  return <>
-    <QuoteTable items={entries} onSelect={onSelect} full />
-    <div className="pagination">
-      {offset > 0 && <button className="secondary" onClick={() => load(Math.max(0, offset - quotePageSize))}>Previous page</button>}
-      {next !== null && <button className="secondary" onClick={() => load(next)}>Next page</button>}
-    </div>
-  </>;
+  };
 }
 
 function Status({ value }: { value: string }) {
@@ -229,9 +230,9 @@ function QuoteDialog({ quote, onClose }: { quote: Quote | null; onClose: () => v
   }, [quote]);
   return <dialog ref={dialog} onClose={onClose} aria-labelledby="quote-dialog-title">
     {quote && <><div className="card-heading"><h2 id="quote-dialog-title">Quote {quote.id}</h2><button className="secondary" onClick={() => dialog.current?.close()}>Close</button></div>
-      <blockquote>{quote.stored ? quote.text : `“${quote.text}”`}</blockquote>
-      <dl><dt>Article</dt><dd>{quote.article}</dd><dt>Source</dt><dd>{quote.stored ? quote.source : `${quote.source} demo fixture`}</dd><dt>Publication date</dt><dd>{quote.date}</dd><dt>Category</dt><dd>{quote.category}</dd><dt>Status</dt><dd>{quote.status}</dd></dl>
-      {quote.stored && <VerificationHistory key={quote.id} quoteId={quote.id} />}
+      <blockquote>{quote.text}</blockquote>
+      <dl><dt>Article</dt><dd>{quote.article}</dd><dt>Source</dt><dd>{quote.source}</dd><dt>Publication date</dt><dd>{quote.date}</dd><dt>Category</dt><dd>{quote.category}</dd><dt>Status</dt><dd>{quote.status}</dd></dl>
+      <VerificationHistory key={quote.id} quoteId={quote.id} />
     </>}
   </dialog>;
 }
@@ -253,6 +254,39 @@ function VerificationHistory({ quoteId }: { quoteId: number }) {
     </li>)}</ol> : history.status === 'loading' ? <p role="status">Loading verification history…</p> : <p role="alert">Couldn’t load verification history.</p>}
   </section>;
 }
+function Overview({ onSelect, onReports }: {
+  onSelect: (quote: Quote) => void;
+  onReports: () => void;
+}) {
+  const overview = useDashboardData<OverviewData>('overview');
+  return <>
+    <section className="hero">
+      <div className="hero-signal" aria-hidden="true">
+        <span className="signal-glow" />
+        <span className="signal-sweep" />
+        <span className="signal-point" />
+        <span className="signal-point" />
+        <span className="signal-point" />
+        <span className="signal-point" />
+      </div>
+      <div><p className="hero-kicker">Ukraine war monitoring</p><h1>Media brief</h1><p className="hero-period">Stored quotes and verification activity</p></div>
+      <button className="primary" onClick={onReports}>Read latest report</button>
+    </section>
+    {overview.status === 'ready' ? <>
+      <section className="metrics" aria-label="Database totals">
+        <div className="metric"><span>Verified quotes</span><strong>{overview.data.totals.verified}</strong><small>All stored quotes</small></div>
+        <div className="metric"><span>Recorded sources</span><strong>{overview.data.sources.length}</strong><small>Sources with stored quotes</small></div>
+        <div className="metric"><span>Current categories</span><strong>{overview.data.totals.categories}</strong><small>Assigned to non-superseded quotes</small></div>
+        <div className="metric"><span>Superseded</span><strong>{overview.data.totals.superseded}</strong><small>Retained in the quote database</small></div>
+      </section>
+      <div className="overview-grid"><Activity days={overview.data.activity} /><SourcePanel sources={overview.data.sources} /></div>
+      <QuoteTable onSelect={onSelect} full={false} items={overview.data.latest_quotes.map(toQuote)} />
+    </> : <section className="card overview-message">
+      {overview.status === 'loading' ? <p role="status">Loading overview…</p> : <p role="alert">Couldn’t reach the Overview API. Start the local API and refresh.</p>}
+    </section>}
+  </>;
+}
+
 function App() {
   const [active, setActive] = useState<Tab>('Overview');
   const [selected, setSelected] = useState<Quote | null>(null);
@@ -270,30 +304,9 @@ function App() {
         <div className="workspace-rail"><span /><span /><span /></div>
         <div className="workspace-rail"><span /><span /><span /></div>
       </div>
-      <header className="topbar"><span>{active}</span>{active === 'Overview' && <span className="top-date">Demo report dated 30 November 2026</span>}</header>
+      <header className="topbar"><span>{active}</span></header>
       <div className="content" key={active}>
-        {active === 'Overview' ? <>
-          <section className="hero">
-            <div className="hero-signal" aria-hidden="true">
-              <span className="signal-glow" />
-              <span className="signal-sweep" />
-              <span className="signal-point" />
-              <span className="signal-point" />
-              <span className="signal-point" />
-              <span className="signal-point" />
-            </div>
-            <div><p className="hero-kicker">Ukraine war monitoring</p><h1>Media brief</h1><p className="hero-period">{reportDates} <span>·</span> Synthetic demo</p></div>
-            <button className="primary" onClick={() => setActive('Reports')}>Read latest report</button>
-          </section>
-          <section className="metrics" aria-label="Report totals">
-            <div className="metric"><span>Verified quotes</span><strong>{verified.length}</strong><small>Eligible for the report</small></div>
-            <div className="metric"><span>Publishers</span><strong>{new Set(quotes.map((quote) => quote.source)).size}</strong><small>BBC and Reuters</small></div>
-            <div className="metric"><span>Report sections</span><strong>{categories.length}</strong><small>Across the reporting period</small></div>
-            <div className="metric"><span>Superseded</span><strong>{quotes.length - verified.length}</strong><small>Retained in the quote database</small></div>
-          </section>
-          <div className="overview-grid"><Activity /><SourcePanel /></div>
-          <QuoteTable onSelect={setSelected} full={false} />
-        </> : <>
+        {active === 'Overview' ? <Overview onSelect={setSelected} onReports={() => setActive('Reports')} /> : <>
           <div className="page-heading"><h1>{active}</h1><p>{active === 'Reports' ? 'Markdown files generated by the local pipeline' : 'Records from PostgreSQL'}</p></div>
           {active === 'Quote database' ? <StoredQuotes onSelect={setSelected} /> : active === 'Reports' ? <Reports /> : <RunLogs />}
         </>}

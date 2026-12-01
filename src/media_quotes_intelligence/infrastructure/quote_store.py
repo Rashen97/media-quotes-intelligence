@@ -1,7 +1,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import Engine, RowMapping, text
 
@@ -181,6 +181,46 @@ def read_quote_history(engine: Engine, quote_id: int) -> list[RowMapping]:
             WHERE q.id = :quote_id
             ORDER BY v.id
         """), {"quote_id": quote_id}).mappings())
+
+
+def read_dashboard_overview(engine: Engine, today: date) -> dict:
+    start = today - timedelta(days=13)
+    with engine.connect() as connection:
+        totals = connection.execute(text("""
+            SELECT count(*) AS verified,
+                   count(*) FILTER (WHERE decision.superseded) AS superseded,
+                   count(DISTINCT decision.category)
+                       FILTER (WHERE NOT decision.superseded) AS categories
+            FROM quotes q
+            LEFT JOIN LATERAL (
+                SELECT category, superseded FROM quote_report_decisions
+                WHERE quote_id = q.id ORDER BY id DESC LIMIT 1
+            ) decision ON true
+        """)).mappings().one()
+        sources = connection.execute(text("""
+            SELECT s.name, count(*) AS count
+            FROM quotes q
+            JOIN articles a ON a.id = q.article_id
+            JOIN sources s ON s.id = a.source_id
+            GROUP BY s.name ORDER BY count DESC, s.name
+        """)).mappings()
+        counts = connection.execute(text("""
+            SELECT (extracted_at AT TIME ZONE 'UTC')::date AS day, count(*) AS count
+            FROM quotes
+            WHERE extracted_at >= :start AND extracted_at < :end
+            GROUP BY day
+        """), {
+            "start": datetime.combine(start, time.min, UTC),
+            "end": datetime.combine(today + timedelta(days=1), time.min, UTC),
+        }).all()
+        source_totals = [dict(row) for row in sources]
+    by_day = dict(counts)
+    days = [start + timedelta(days=index) for index in range(14)]
+    return {
+        "totals": dict(totals),
+        "sources": source_totals,
+        "activity": [{"day": day, "count": by_day.get(day, 0)} for day in days],
+    }
 
 
 def list_processing_runs(engine: Engine, limit: int) -> list[RowMapping]:

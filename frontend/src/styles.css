@@ -178,6 +178,7 @@ nav button[aria-current] { background: #2a3549; color: white; border-color: #374
 .secondary:hover { background: #e0e5ee; }
 
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin: 16px 0; }
+.overview-message { margin-top: 16px; }
 .metric, .card { background: white; border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 2px 4px #29314906; }
 .metric { padding: 16px 18px; }
 .metric span, .metric small { display: block; color: var(--muted); }
