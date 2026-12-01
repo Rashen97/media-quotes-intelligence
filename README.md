@@ -145,6 +145,11 @@ from the stored records for that batch. The example includes one BBC quote
 and leaves an uncertain Reuters candidate out. It makes no publisher or LLM
 requests.
 
+Once a manifest passes validation, each invocation records a batch run.
+If report writing fails, the run is marked failed in Run Logs. Rerun the
+same command to reuse stored quote IDs and record a new attempt. A completed
+report is published as a complete file and existing report files are kept.
+
 For optional AI section inferences, set `OPENAI_API_KEY` in your environment
 and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`
 with a Responses API model available to your account. The command sends each

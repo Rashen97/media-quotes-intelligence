@@ -1,7 +1,24 @@
+import os
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from media_quotes_intelligence.pipeline.relevance import RELEVANCE_STATUSES
+
+
+def write_batch_report(path: Path, markdown: str) -> None:
+    """Publish a complete report without overwriting an existing report."""
+    with NamedTemporaryFile(
+        mode="w", dir=path.parent, encoding="utf-8", newline="", delete=False
+    ) as output:
+        temporary = Path(output.name)
+        try:
+            output.write(markdown)
+            output.close()
+            os.link(temporary, path)
+        finally:
+            output.close()
+            temporary.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)

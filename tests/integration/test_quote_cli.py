@@ -262,3 +262,54 @@ def test_offline_run_writes_report_for_selected_fixture_quotes(tmp_path: Path) -
     assert "“We’ll continue.”" in report
     assert "BBC demo fixture" in report
     assert "Reuters demo fixture" not in report
+
+
+def test_offline_run_reuses_quote_after_report_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    database_url = os.environ.get("MQI_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("Set MQI_TEST_DATABASE_URL to a migrated disposable PostgreSQL database")
+
+    from sqlalchemy import create_engine, text
+
+    from media_quotes_intelligence.__main__ import run_offline_batch
+    from media_quotes_intelligence.pipeline import fixture_batch
+
+    manifest = Path(__file__).resolve().parents[1] / "fixtures" / "offline_manifest.json"
+    output = tmp_path / "report.md"
+    args = ["--manifest", str(manifest), "--date", "2026-11-16", "--output", str(output)]
+    monkeypatch.setenv("DATABASE_URL", database_url)
+
+    def fail_write(*_args) -> None:
+        raise OSError("Simulated write failure")
+
+    with monkeypatch.context() as context:
+        context.setattr(fixture_batch, "write_batch_report", fail_write)
+        with pytest.raises(SystemExit) as error:
+            run_offline_batch(args)
+        assert error.value.code == 2
+    assert "failed at write_report" in capsys.readouterr().err
+    assert not output.exists()
+    assert run_offline_batch(args) == 0
+    assert output.is_file()
+
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            rows = connection.execute(text("""
+                SELECT run.id, run.status, qv.quote_id, event.outcome
+                FROM processing_events event
+                JOIN processing_runs run ON run.id = event.run_id
+                JOIN article_retrievals r ON r.run_id = run.id
+                JOIN quote_verifications qv ON qv.retrieval_id = r.id
+                WHERE event.stage = 'write_report'
+                ORDER BY run.id DESC LIMIT 2
+            """)).all()
+        success, failure = rows
+        assert success.id != failure.id
+        assert success.quote_id == failure.quote_id
+        assert (success.status, success.outcome) == ("succeeded", "succeeded")
+        assert (failure.status, failure.outcome) == ("failed", "failed")
+    finally:
+        engine.dispose()

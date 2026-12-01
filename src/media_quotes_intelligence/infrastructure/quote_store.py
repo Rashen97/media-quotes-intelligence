@@ -29,6 +29,7 @@ def record_quote_check(
     *,
     relevance_reason: str | None = None,
     relevance_model: str | None = None,
+    batch_run_id: int | None = None,
 ) -> int | None:
     """Verify one candidate and atomically record the article and check."""
     metadata = {
@@ -76,10 +77,12 @@ def record_quote_check(
             article_id = connection.execute(text("""
                 SELECT id FROM articles WHERE source_id = :source_id AND canonical_url = :canonical_url
             """), {**metadata, "source_id": source_id}).scalar_one()
-        run_id = connection.execute(text("""
-            INSERT INTO processing_runs (started_at, status)
-            VALUES (:started_at, 'running') RETURNING id
-        """), {"started_at": started_at}).scalar_one()
+        run_id = batch_run_id
+        if run_id is None:
+            run_id = connection.execute(text("""
+                INSERT INTO processing_runs (started_at, status)
+                VALUES (:started_at, 'running') RETURNING id
+            """), {"started_at": started_at}).scalar_one()
         retrieval_id = connection.execute(text("""
             INSERT INTO article_retrievals
                 (article_id, run_id, retrieved_at, retrieved_url, headline,
@@ -139,10 +142,11 @@ def record_quote_check(
             "start_offset": start_offset,
             "end_offset": start_offset + len(candidate) if start_offset is not None else None,
         })
-        connection.execute(text("""
-            UPDATE processing_runs SET status = 'succeeded', finished_at = :finished_at
-            WHERE id = :run_id
-        """), {"run_id": run_id, "finished_at": checked_at})
+        if batch_run_id is None:
+            connection.execute(text("""
+                UPDATE processing_runs SET status = 'succeeded', finished_at = :finished_at
+                WHERE id = :run_id
+            """), {"run_id": run_id, "finished_at": checked_at})
         if relevance_reason is not None and quote_id is not None:
             connection.execute(text("""
                 INSERT INTO processing_events
@@ -160,6 +164,30 @@ def record_quote_check(
                 }),
             })
     return quote_id
+
+
+def start_batch_run(engine: Engine) -> int:
+    with engine.begin() as connection:
+        return connection.execute(text("""
+            INSERT INTO processing_runs (started_at, status)
+            VALUES (now(), 'running') RETURNING id
+        """)).scalar_one()
+
+
+def finish_batch_run(
+    engine: Engine, run_id: int, *, stage: str, status: str, details: dict[str, object]
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("""
+            UPDATE processing_runs SET status = :status, finished_at = now()
+            WHERE id = :run_id AND status = 'running'
+        """), {"run_id": run_id, "status": status})
+        connection.execute(text("""
+            INSERT INTO processing_events (run_id, occurred_at, stage, outcome, details)
+            VALUES (:run_id, now(), :stage, :status, CAST(:details AS jsonb))
+        """), {
+            "run_id": run_id, "stage": stage, "status": status, "details": json.dumps(details),
+        })
 
 
 def read_quote_history(engine: Engine, quote_id: int) -> list[RowMapping]:

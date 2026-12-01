@@ -369,7 +369,10 @@ def scan_article_quotes(argv: list[str]) -> int:
 
 
 def run_offline_batch(argv: list[str]) -> int:
-    from media_quotes_intelligence.pipeline.fixture_batch import parse_fixture_manifest
+    from media_quotes_intelligence.pipeline.fixture_batch import (
+        parse_fixture_manifest,
+        write_batch_report,
+    )
     from media_quotes_intelligence.pipeline.relevance import RelevanceDecision, assess_article_quotes
     from media_quotes_intelligence.pipeline.reporting import ReportQuote, render_rolling_report
 
@@ -410,51 +413,66 @@ def run_offline_batch(argv: list[str]) -> int:
 
     quote_ids = set()
     with database_engine(parser) as engine:
+        from sqlalchemy.exc import SQLAlchemyError
+
         from media_quotes_intelligence.infrastructure.quote_store import (
+            finish_batch_run,
             read_report_quotes,
             record_quote_check,
+            start_batch_run,
         )
         from media_quotes_intelligence.infrastructure.report_decision_store import (
             record_report_decision,
         )
 
-        for fixture, raw_html, retrieved_at, article, selected in work:
-            evidence = _fixture_evidence(fixture.source, raw_html, retrieved_at, article)
-            for text in dict.fromkeys(candidate.text for candidate, _ in selected):
-                decision = fixture.decisions[text]
-                if decision.status != "relevant" or decision.category is None:
-                    continue
-                quote_id = record_quote_check(
-                    engine, evidence, text, relevance_reason=decision.reason,
+        run_id = start_batch_run(engine)
+        stage = "store_quotes"
+        try:
+            for fixture, raw_html, retrieved_at, article, selected in work:
+                evidence = _fixture_evidence(fixture.source, raw_html, retrieved_at, article)
+                for text in dict.fromkeys(candidate.text for candidate, _ in selected):
+                    decision = fixture.decisions[text]
+                    if decision.status != "relevant" or decision.category is None:
+                        continue
+                    quote_id = record_quote_check(
+                        engine, evidence, text, relevance_reason=decision.reason,
+                        batch_run_id=run_id,
+                    )
+                    if quote_id is None:
+                        raise ValueError("A fixture quote failed verification during storage.")
+                    record_report_decision(
+                        engine, quote_id, category=decision.category,
+                        superseded=decision.superseded, reason=decision.reason,
+                        decided_by="fixture manifest",
+                    )
+                    quote_ids.add(quote_id)
+            stage = "write_report"
+            report_quotes = [
+                ReportQuote(
+                    quote_id=row["quote_id"],
+                    text=row["text"],
+                    category=row["category"],
+                    source_name=row["source_name"],
+                    publication_name=row["publication_name"],
+                    published_on=row["published_at"].astimezone(UTC).date(),
+                    article_title=row["headline"],
+                    article_url=row["canonical_url"],
+                    superseded=row["superseded"],
                 )
-                if quote_id is None:
-                    parser.error("A fixture quote failed verification during storage.")
-                record_report_decision(
-                    engine, quote_id, category=decision.category,
-                    superseded=decision.superseded, reason=decision.reason,
-                    decided_by="fixture manifest",
-                )
-                quote_ids.add(quote_id)
-        report_quotes = [
-            ReportQuote(
-                quote_id=row["quote_id"],
-                text=row["text"],
-                category=row["category"],
-                source_name=row["source_name"],
-                publication_name=row["publication_name"],
-                published_on=row["published_at"].astimezone(UTC).date(),
-                article_title=row["headline"],
-                article_url=row["canonical_url"],
-                superseded=row["superseded"],
+                for row in read_report_quotes(engine, sorted(quote_ids))
+            ]
+            write_batch_report(args.output, render_rolling_report(report_quotes, args.date))
+        except (OSError, ValueError, SQLAlchemyError, KeyboardInterrupt) as error:
+            finish_batch_run(
+                engine, run_id, stage=stage, status="failed",
+                details={"error": type(error).__name__, "quote_count": len(quote_ids)},
             )
-            for row in read_report_quotes(engine, sorted(quote_ids))
-        ]
-    try:
-        with args.output.open("x", encoding="utf-8", newline="") as output:
-            output.write(render_rolling_report(report_quotes, args.date))
-    except OSError as error:
-        parser.error(f"Could not write report: {error}")
-    print(f"Processed {len(fixtures)} fixture articles. Report written to {args.output}")
+            parser.error(f"Batch run {run_id} failed at {stage}: {type(error).__name__}.")
+        finish_batch_run(
+            engine, run_id, stage=stage, status="succeeded",
+            details={"report": args.output.name, "quote_count": len(quote_ids)},
+        )
+    print(f"Processed {len(fixtures)} fixture articles. Batch run {run_id} wrote {args.output}")
     return 0
 
 
