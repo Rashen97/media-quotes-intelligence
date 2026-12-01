@@ -145,6 +145,27 @@ from the stored records for that batch. The example includes one BBC quote
 and leaves an uncertain Reuters candidate out. It makes no publisher or LLM
 requests.
 
+Once a manifest passes validation, each invocation records a batch run.
+If report writing fails, the run is marked failed in Run Logs. Rerun the
+same command to reuse stored quote IDs and record a new attempt. A completed
+report is published as a complete file and existing report files are kept.
+
+### Run the offline pipeline daily
+
+Use this command from the repository root with a migrated PostgreSQL
+database and `DATABASE_URL` set:
+
+```powershell
+conda run --no-capture-output --name media-quotes-py312 python -m media_quotes_intelligence offline-daily --manifest tests/fixtures/offline_manifest.json
+```
+
+The command uses today's UTC date and writes `reports/YYYY-MM-DD-offline.md`.
+Use `--date 2026-11-16` to replay the fixture reporting window or
+`--reports-dir` to change the destination. An existing report for that date
+skips the run. A scheduler should run from the repository root, provide
+`DATABASE_URL`, and avoid overlapping invocations. The command itself
+uses local fixtures.
+
 For optional AI section inferences, set `OPENAI_API_KEY` in your environment
 and append `--openai-model MODEL_ID` to the report command. Replace `MODEL_ID`
 with a Responses API model available to your account. The command sends each
