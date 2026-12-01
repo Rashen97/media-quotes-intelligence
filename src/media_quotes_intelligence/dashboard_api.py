@@ -1,6 +1,8 @@
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path as FilePath
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Path, Query
@@ -8,11 +10,20 @@ from sqlalchemy import Engine, create_engine
 
 from media_quotes_intelligence.infrastructure.quote_store import (
     list_verified_quotes,
+    list_processing_runs,
     read_quote_history,
 )
 
 
-def create_app(engine: Engine | None = None) -> FastAPI:
+REPORT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
+
+
+def create_app(engine: Engine | None = None, report_dir: FilePath | None = None) -> FastAPI:
+    reports = (
+        report_dir if report_dir is not None
+        else FilePath(os.environ.get("MQI_REPORT_DIR", "reports"))
+    ).resolve()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if engine is None:
@@ -51,5 +62,37 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 dict(row, body_sha256=bytes(row["body_sha256"]).hex()) for row in history
             ],
         }
+
+    @app.get("/api/runs")
+    def runs(limit: Annotated[int, Query(ge=1, le=100)] = 25) -> dict:
+        return {"items": [dict(row) for row in list_processing_runs(app.state.engine, limit)]}
+
+    @app.get("/api/reports")
+    def report_list() -> dict:
+        if not reports.is_dir():
+            return {"items": []}
+        names = sorted(
+            (
+                file.name for file in reports.iterdir()
+                if REPORT_NAME.fullmatch(file.name) and not file.is_symlink() and file.is_file()
+            ),
+            reverse=True,
+        )
+        return {"items": names}
+
+    @app.get("/api/reports/{name}")
+    def report_content(name: str) -> dict:
+        if not REPORT_NAME.fullmatch(name):
+            raise HTTPException(status_code=404, detail="Report not found.")
+        file = reports / name
+        if file.is_symlink() or not file.is_file():
+            raise HTTPException(status_code=404, detail="Report not found.")
+        try:
+            markdown = file.read_bytes().decode("utf-8-sig")
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail="Report not found.") from error
+        except (OSError, UnicodeError) as error:
+            raise HTTPException(status_code=500, detail="Could not read report.") from error
+        return {"name": name, "markdown": markdown}
 
     return app

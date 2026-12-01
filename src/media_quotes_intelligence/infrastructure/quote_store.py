@@ -183,6 +183,25 @@ def read_quote_history(engine: Engine, quote_id: int) -> list[RowMapping]:
         """), {"quote_id": quote_id}).mappings())
 
 
+def list_processing_runs(engine: Engine, limit: int) -> list[RowMapping]:
+    """Return recent processing runs with their recorded event outcomes."""
+    with engine.connect() as connection:
+        return list(connection.execute(text("""
+            SELECT run.id, run.started_at, run.finished_at, run.status,
+                   COALESCE(events.items, '[]'::jsonb) AS events
+            FROM processing_runs run
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(
+                    jsonb_build_object('stage', e.stage, 'outcome', e.outcome)
+                    ORDER BY e.occurred_at, e.id
+                ) AS items
+                FROM processing_events e WHERE e.run_id = run.id
+            ) events ON true
+            ORDER BY run.started_at DESC, run.id DESC
+            LIMIT :limit
+        """), {"limit": limit}).mappings())
+
+
 def list_verified_quotes(engine: Engine, *, limit: int, offset: int) -> list[RowMapping]:
     """Return a stable page of quotes with their latest accepted metadata."""
     with engine.connect() as connection:

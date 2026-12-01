@@ -24,12 +24,6 @@ export const quotes: Quote[] = [
   { id: 1, text: 'The daily count of strikes was lower earlier this week.', source: 'BBC', date: '2026-11-17', category: 'War Intensity', article: 'Fictional field update', status: 'Verified' },
 ];
 
-export const runs = [
-  { id: 'RUN-008', date: '30 Nov 2026, 08:00 UTC', source: 'BBC', stage: 'Fixture quote verification', count: 6, status: 'Succeeded' },
-  { id: 'RUN-007', date: '30 Nov 2026, 08:00 UTC', source: 'Reuters', stage: 'Fixture quote verification', count: 6, status: 'Succeeded' },
-  { id: 'RUN-006', date: '29 Nov 2026, 08:15 UTC', source: 'BBC', stage: 'Missing publication metadata', count: 0, status: 'Failed' },
-];
-
 export const reportDates = '16–29 November 2026';
 
 export function formatDate(date: string) {

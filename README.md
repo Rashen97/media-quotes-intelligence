@@ -36,9 +36,10 @@ npm --prefix frontend run dev
 
 Open the local URL printed by Vite. The dashboard includes quote search and
 filters, a downloadable sample report, and sample processing logs. It uses
-synthetic demo data for Overview, Reports, and Run Logs. The Quote database
-tab reads PostgreSQL through the local API below. Restart Vite after pulling
-the dashboard changes so it picks up the API proxy.
+synthetic demo data for Overview. The Quote database and Run Logs tabs read
+PostgreSQL through the local API. The Reports tab previews and downloads
+generated Markdown files. Restart Vite after pulling the dashboard changes
+so it picks up the API proxy.
 
 ### Start the read-only dashboard API
 
@@ -53,6 +54,12 @@ conda run --name media-quotes-py312 python -m uvicorn media_quotes_intelligence.
 Open `http://127.0.0.1:8000/docs` to try the stored quote and verification
 history endpoints. To populate the Quote database tab, run the offline
 pipeline or save a fixture quote with the commands below.
+
+Reports are read from `reports/` by default. To show a generated report
+in the dashboard, create that directory and pass a dated path such as
+`--output reports/2026-11-16-offline.md` to the offline pipeline. Set
+`MQI_REPORT_DIR` before starting the API to use another directory. The
+Run Logs tab shows the most recent 25 processing runs and their events.
 
 ## Run the offline quote verification demo
 
