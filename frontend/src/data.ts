@@ -1,13 +1,12 @@
-export type Source = 'BBC' | 'Reuters';
-
 export interface Quote {
   id: number;
   text: string;
-  source: Source;
+  source: string;
   date: string;
   category: string;
   article: string;
   status: 'Verified' | 'Superseded';
+  stored?: boolean;
 }
 
 export const quotes: Quote[] = [

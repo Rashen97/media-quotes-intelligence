@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { formatDate, quotes, reportDates, runs, type Quote } from './data';
+import { readApi, type QuoteHistory, type StoredQuote } from './api';
 import './styles.css';
 
 const tabs = ['Overview', 'Quote database', 'Reports', 'Run logs'] as const;
@@ -67,14 +68,20 @@ function SourcePanel() {
   </section>;
 }
 
-function QuoteTable({ onSelect, full }: { onSelect: (quote: Quote) => void; full: boolean }) {
+function QuoteTable({ onSelect, full, items = quotes }: {
+  onSelect: (quote: Quote) => void;
+  full: boolean;
+  items?: Quote[];
+}) {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('');
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const matches = quotes.filter((quote) =>
+  const sources = [...new Set(items.map((quote) => quote.source))].sort();
+  const itemCategories = [...new Set(items.map((quote) => quote.category))].sort();
+  const matches = items.filter((quote) =>
     (!source || quote.source === source) && (!category || quote.category === category) &&
     (!status || quote.status === status) && (!fromDate || quote.date >= fromDate) &&
     (!toDate || quote.date <= toDate) &&
@@ -83,13 +90,13 @@ function QuoteTable({ onSelect, full }: { onSelect: (quote: Quote) => void; full
   const visible = full ? matches : matches.slice(0, 4);
   return <section className="card quote-card" aria-labelledby="quote-title">
     <div className="card-heading">
-      <div><h2 id="quote-title">{full ? 'Quote database' : 'Latest quotes'}</h2><p>Inspect the exact wording and its source record.</p></div>
+      <div><h2 id="quote-title">{full ? 'Quote database' : 'Latest quotes'}</h2><p>{full ? 'Filters apply to the current page of stored quotes.' : 'Inspect sample wording and source records.'}</p></div>
       <span className="date-badge" aria-live="polite">{visible.length} of {matches.length}</span>
     </div>
     {full && <div className="filters">
       <label className="search-label">Search quotes<input type="search" placeholder="Search wording or article" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <label>Source<select value={source} onChange={(event) => setSource(event.target.value)}><option value="">All sources</option><option>BBC</option><option>Reuters</option></select></label>
-      <label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((item) => <option key={item}>{item}</option>)}</select></label>
+      <label>Source<select value={source} onChange={(event) => setSource(event.target.value)}><option value="">All sources</option>{sources.map((item) => <option key={item}>{item}</option>)}</select></label>
+      <label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{itemCategories.map((item) => <option key={item}>{item}</option>)}</select></label>
       <label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option><option>Verified</option><option>Superseded</option></select></label>
       <label>From date<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
       <label>To date<input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>
@@ -97,12 +104,63 @@ function QuoteTable({ onSelect, full }: { onSelect: (quote: Quote) => void; full
     {visible.length ? <div className="table-scroll" tabIndex={0} aria-label="Quote results">
       <table><thead><tr><th scope="col">Passage</th><th scope="col">Source</th><th scope="col">Published</th><th scope="col">Status</th></tr></thead>
         <tbody>{visible.map((quote) => <tr key={quote.id}>
-          <td><button className="quote-link" onClick={() => onSelect(quote)}>“{quote.text}”</button><small>{quote.category}</small></td>
+          <td><button className="quote-link" onClick={() => onSelect(quote)}>{quote.stored ? quote.text : `“${quote.text}”`}</button><small>{quote.category}</small></td>
           <td>{quote.source}</td><td>{formatDate(quote.date)}</td><td><Status value={quote.status} /></td>
         </tr>)}</tbody>
       </table>
     </div> : <p className="empty">No quotes match these filters.</p>}
   </section>;
+}
+
+type QuotePage = { items: StoredQuote[]; next_offset: number | null };
+const quotePageSize = 25;
+type LoadState<T> =
+  | { status: 'loading' | 'error' }
+  | { status: 'ready'; data: T };
+
+function StoredQuotes({ onSelect }: { onSelect: (quote: Quote) => void }) {
+  const [offset, setOffset] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [page, setPage] = useState<LoadState<QuotePage>>({ status: 'loading' });
+  useEffect(() => {
+    const controller = new AbortController();
+    readApi<QuotePage>(`quotes?limit=${quotePageSize}&offset=${offset}`, controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setPage({ status: 'ready', data }); })
+      .catch(() => { if (!controller.signal.aborted) setPage({ status: 'error' }); });
+    return () => controller.abort();
+  }, [offset, retry]);
+
+  function load(next: number) {
+    setPage({ status: 'loading' });
+    if (next === offset) setRetry((value) => value + 1);
+    else setOffset(next);
+  }
+
+  if (page.status !== 'ready') return <section className="card">
+    {page.status === 'loading' ? <p role="status">Loading stored quotes…</p> : <>
+      <p role="alert">Couldn’t reach the quote API. Start the local API and try again.</p>
+      <button className="secondary" onClick={() => load(offset)}>Retry</button>
+    </>}
+  </section>;
+  const { items, next_offset: next } = page.data;
+  if (!items.length && offset === 0) return <section className="card"><p>No verified quotes are stored yet.</p></section>;
+  const entries: Quote[] = items.map((item) => ({
+    id: item.quote_id,
+    text: item.text,
+    source: item.source_name,
+    date: new Date(item.published_at).toISOString().slice(0, 10),
+    category: item.category ?? 'Uncategorised',
+    article: item.headline,
+    status: item.superseded ? 'Superseded' : 'Verified',
+    stored: true,
+  }));
+  return <>
+    <QuoteTable items={entries} onSelect={onSelect} full />
+    <div className="pagination">
+      {offset > 0 && <button className="secondary" onClick={() => load(Math.max(0, offset - quotePageSize))}>Previous page</button>}
+      {next !== null && <button className="secondary" onClick={() => load(next)}>Next page</button>}
+    </div>
+  </>;
 }
 
 function Status({ value }: { value: string }) {
@@ -136,12 +194,30 @@ function QuoteDialog({ quote, onClose }: { quote: Quote | null; onClose: () => v
   }, [quote]);
   return <dialog ref={dialog} onClose={onClose} aria-labelledby="quote-dialog-title">
     {quote && <><div className="card-heading"><h2 id="quote-dialog-title">Quote {quote.id}</h2><button className="secondary" onClick={() => dialog.current?.close()}>Close</button></div>
-      <blockquote>“{quote.text}”</blockquote>
-      <dl><dt>Article</dt><dd>{quote.article}</dd><dt>Source</dt><dd>{quote.source} demo fixture</dd><dt>Publication date</dt><dd>{quote.date}</dd><dt>Category</dt><dd>{quote.category}</dd><dt>Status</dt><dd>{quote.status}</dd></dl>
+      <blockquote>{quote.stored ? quote.text : `“${quote.text}”`}</blockquote>
+      <dl><dt>Article</dt><dd>{quote.article}</dd><dt>Source</dt><dd>{quote.stored ? quote.source : `${quote.source} demo fixture`}</dd><dt>Publication date</dt><dd>{quote.date}</dd><dt>Category</dt><dd>{quote.category}</dd><dt>Status</dt><dd>{quote.status}</dd></dl>
+      {quote.stored && <VerificationHistory key={quote.id} quoteId={quote.id} />}
     </>}
   </dialog>;
 }
 
+function VerificationHistory({ quoteId }: { quoteId: number }) {
+  const [history, setHistory] = useState<LoadState<QuoteHistory[]>>({ status: 'loading' });
+  useEffect(() => {
+    const controller = new AbortController();
+    readApi<{ items: QuoteHistory[] }>(`quotes/${quoteId}/history`, controller.signal)
+      .then(({ items }) => { if (!controller.signal.aborted) setHistory({ status: 'ready', data: items }); })
+      .catch(() => { if (!controller.signal.aborted) setHistory({ status: 'error' }); });
+    return () => controller.abort();
+  }, [quoteId]);
+  return <section className="quote-history">
+    <h3>Verification history</h3>
+    {history.status === 'ready' ? <ol>{history.data.map((check, index) => <li key={index}>
+      <strong>Run {check.run_id} · {check.run_status}</strong>
+      <span>{new Date(check.checked_at).toISOString()} · paragraph {check.paragraph_index + 1}, offsets {check.start_offset}–{check.end_offset}</span>
+    </li>)}</ol> : history.status === 'loading' ? <p role="status">Loading verification history…</p> : <p role="alert">Couldn’t load verification history.</p>}
+  </section>;
+}
 function App() {
   const [active, setActive] = useState<Tab>('Overview');
   const [selected, setSelected] = useState<Quote | null>(null);
@@ -183,8 +259,8 @@ function App() {
           <div className="overview-grid"><Activity /><SourcePanel /></div>
           <QuoteTable onSelect={setSelected} full={false} />
         </> : <>
-          <div className="page-heading"><h1>{active}</h1><p>Synthetic demo · {reportDates}</p></div>
-          {active === 'Quote database' ? <QuoteTable onSelect={setSelected} full /> : active === 'Reports' ? <Reports /> : <RunLogs />}
+          <div className="page-heading"><h1>{active}</h1><p>{active === 'Quote database' ? 'Stored quotes from PostgreSQL' : `Synthetic demo · ${reportDates}`}</p></div>
+          {active === 'Quote database' ? <StoredQuotes onSelect={setSelected} /> : active === 'Reports' ? <Reports /> : <RunLogs />}
         </>}
       </div>
     </main>

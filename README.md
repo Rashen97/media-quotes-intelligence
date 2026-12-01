@@ -36,8 +36,9 @@ npm --prefix frontend run dev
 
 Open the local URL printed by Vite. The dashboard includes quote search and
 filters, a downloadable sample report, and sample processing logs. It uses
-synthetic demo data. The PostgreSQL-backed pipeline is available through the
-terminal commands below.
+synthetic demo data for Overview, Reports, and Run Logs. The Quote database
+tab reads PostgreSQL through the local API below. Restart Vite after pulling
+the dashboard changes so it picks up the API proxy.
 
 ### Start the read-only dashboard API
 
@@ -50,7 +51,8 @@ conda run --name media-quotes-py312 python -m uvicorn media_quotes_intelligence.
 ```
 
 Open `http://127.0.0.1:8000/docs` to try the stored quote and verification
-history endpoints. The React dashboard still uses its synthetic dataset.
+history endpoints. To populate the Quote database tab, run the offline
+pipeline or save a fixture quote with the commands below.
 
 ## Run the offline quote verification demo
 
