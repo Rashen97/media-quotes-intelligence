@@ -1,0 +1,18 @@
+[
+  {
+    "source": "bbc",
+    "listing": "bbc_selection.html",
+    "articles": {
+      "https://www.bbc.co.uk/news/articles/c00000000001": "bbc_quote_coverage.html",
+      "https://www.bbc.co.uk/news/articles/c00000000002": "bbc_unrelated_article.html"
+    }
+  },
+  {
+    "source": "reuters",
+    "listing": "reuters_selection.html",
+    "articles": {
+      "https://www.reuters.com/world/europe/fictional-ukraine-aid-2026-11-25/": "reuters_quote_coverage.html",
+      "https://www.reuters.com/sports/fictional-ukraine-friendly-2026-11-25/": "reuters_unrelated_article.html"
+    }
+  }
+]

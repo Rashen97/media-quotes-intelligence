@@ -2,6 +2,14 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+REPORT_CATEGORIES = (
+    "War Intensity",
+    "International Support",
+    "Peace Initiatives",
+    "Sanctions",
+    "Resources and Capabilities",
+)
+
 
 @dataclass(frozen=True)
 class VerifiedQuoteEvidence:

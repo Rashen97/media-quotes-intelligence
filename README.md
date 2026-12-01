@@ -153,6 +153,35 @@ parsing error.
 
 ### Detect and assess candidate quotes
 
+Run discovery and deterministic article selection over mixed saved BBC and
+Reuters listings:
+
+```powershell
+conda run --name media-quotes-py312 python -m media_quotes_intelligence offline-select --manifest tests/fixtures/offline_selection_manifest.json
+```
+
+The manifest maps discovered URLs to saved files and has no relevance labels.
+The command prints selection reasons and extracts candidates from matching
+articles. The filter looks for a Ukraine reference and a war-related term
+in the same headline or paragraph. The supplied fixture selects two articles
+and excludes two football stories. Selection is keyword-based and may miss
+articles that refer to the topic indirectly.
+
+Set `OPENAI_API_KEY` and pass `--openai-model MODEL_ID` to assess quotes from
+selected articles. Add `--save-fixture` with `DATABASE_URL` configured to
+save relevant quotes. The listing URL is retained as the article reference.
+The audit record identifies the input as a local snapshot and records the
+relevance reason and model. The included listings use fictional URLs.
+Use synthetic material or content you have permission to send to the model.
+
+To produce a draft report with proposed categories and section inferences,
+add `--draft-report reports/2026-11-30-draft.md --report-date 2026-11-30`
+to the same command. Create the output directory first. The command prints
+the proposals, including any cited newer quote ID. Existing decisions take
+precedence, and a proposed supersession leaves the quote visible until someone
+records the decision. Use `quote-decision` for approved decisions and
+`quote-report` for the final report.
+
 To detect explicitly quoted passages automatically, run:
 
 ```powershell

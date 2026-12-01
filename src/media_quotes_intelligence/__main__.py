@@ -146,6 +146,7 @@ def propose_quote_decision(argv: list[str]) -> int:
         OpenAIDecisionReviewer,
     )
     from media_quotes_intelligence.pipeline.decision_proposals import (
+        REPORT_CATEGORIES,
         VerifiedQuoteEvidence,
         propose_report_decision,
     )
@@ -179,19 +180,12 @@ def propose_quote_decision(argv: list[str]) -> int:
     if missing:
         parser.error(f"No verified quote found for IDs: {', '.join(map(str, sorted(missing)))}")
 
-    categories = (
-        "War Intensity",
-        "International Support",
-        "Peace Initiatives",
-        "Sanctions",
-        "Resources and Capabilities",
-    )
     try:
         with httpx.Client() as client:
             proposal = propose_report_decision(
                 quotes[args.quote_id],
                 quotes.values(),
-                categories,
+                REPORT_CATEGORIES,
                 OpenAIDecisionReviewer(client, api_key, model),
             )
     except (InferenceError, ValueError) as error:
@@ -290,7 +284,12 @@ def _read_local_article(
 
 
 def _fixture_evidence(
-    source: str, raw_html: bytes, retrieved_at: datetime, article: BBCArticle | ReutersArticle
+    source: str,
+    raw_html: bytes,
+    retrieved_at: datetime,
+    article: BBCArticle | ReutersArticle,
+    *,
+    canonical_url: str | None = None,
 ) -> "ArticleEvidence":
     from media_quotes_intelligence.infrastructure.quote_store import ArticleEvidence
 
@@ -299,7 +298,7 @@ def _fixture_evidence(
     return ArticleEvidence(
         source_slug=f"fixture-{source}",
         source_name=f"{source_name} demo fixture",
-        canonical_url=fixture_uri,
+        canonical_url=canonical_url or fixture_uri,
         retrieved_url=fixture_uri,
         retrieved_at=retrieved_at,
         headline=article.headline,
@@ -505,6 +504,198 @@ def run_offline_daily(argv: list[str]) -> int:
     ])
 
 
+def review_offline_selection(
+    parser: argparse.ArgumentParser,
+    selected: list[tuple[dict, bytes, datetime, BBCArticle | ReutersArticle]],
+    model: str,
+    api_key: str,
+    save: bool,
+) -> None:
+    import httpx
+
+    from media_quotes_intelligence.infrastructure.openai_inference import (
+        InferenceError,
+        OpenAIQuoteRelevance,
+    )
+    from media_quotes_intelligence.pipeline.relevance import assess_article_quotes
+
+    reviewed = []
+    try:
+        with httpx.Client() as client:
+            assessor = OpenAIQuoteRelevance(client, api_key, model)
+            for result, raw_html, retrieved_at, article in selected:
+                assessments = assess_article_quotes(article.headline, article.paragraphs, assessor)
+                result["quotes"] = [
+                    {**asdict(candidate), "relevance": asdict(decision), "quote_id": None}
+                    for candidate, decision in assessments
+                ]
+                reviewed.append((result, raw_html, retrieved_at, article))
+    except (InferenceError, ValueError) as error:
+        parser.error(f"Could not assess selected quotes: {error}")
+
+    if save:
+        with database_engine(parser) as engine:
+            from media_quotes_intelligence.infrastructure.quote_store import record_quote_check
+
+            for result, raw_html, retrieved_at, article in reviewed:
+                evidence = _fixture_evidence(
+                    result["source"], raw_html, retrieved_at, article, canonical_url=result["url"],
+                )
+                for quote in result["quotes"]:
+                    decision = quote["relevance"]
+                    if decision["status"] == "relevant":
+                        quote["quote_id"] = record_quote_check(
+                            engine, evidence, quote["text"],
+                            relevance_reason=decision["reason"], relevance_model=model,
+                        )
+
+
+def write_selection_draft(
+    parser: argparse.ArgumentParser,
+    results: list[dict],
+    model: str,
+    api_key: str,
+    report_date: date,
+    output: Path,
+) -> None:
+    import httpx
+
+    from media_quotes_intelligence.infrastructure.openai_inference import (
+        InferenceError,
+        OpenAIDecisionReviewer,
+        OpenAISectionInference,
+    )
+    from media_quotes_intelligence.pipeline.decision_proposals import (
+        REPORT_CATEGORIES,
+        VerifiedQuoteEvidence,
+        propose_report_decision,
+    )
+    from media_quotes_intelligence.pipeline.fixture_batch import write_batch_report
+    from media_quotes_intelligence.pipeline.reporting import ReportQuote, generate_report_with_inferences
+
+    saved = [
+        quote for result in results for quote in result.get("quotes", [])
+        if quote.get("quote_id") is not None
+    ]
+    quote_ids = sorted({quote["quote_id"] for quote in saved})
+    with database_engine(parser) as engine:
+        from media_quotes_intelligence.infrastructure.quote_store import read_report_quotes
+
+        rows = read_report_quotes(engine, quote_ids)
+    evidence = {
+        row["quote_id"]: VerifiedQuoteEvidence(row["quote_id"], row["text"], row["published_at"])
+        for row in rows
+    }
+    if evidence.keys() != set(quote_ids):
+        parser.error("Some saved quotes could not be read back for the draft.")
+
+    proposals = {}
+    report_quotes = []
+    try:
+        with httpx.Client() as client:
+            reviewer = OpenAIDecisionReviewer(client, api_key, model)
+            for row in rows:
+                quote_id = row["quote_id"]
+                if row["superseded"]:
+                    continue
+                proposal = propose_report_decision(
+                    evidence[quote_id], evidence.values(), REPORT_CATEGORIES, reviewer,
+                )
+                proposals[quote_id] = asdict(proposal)
+                report_quotes.append(ReportQuote(
+                    quote_id=quote_id,
+                    text=row["text"],
+                    category=row["category"] or proposal.category,
+                    source_name=row["source_name"],
+                    publication_name=row["publication_name"],
+                    published_on=row["published_at"].astimezone(UTC).date(),
+                    article_title=row["headline"],
+                    article_url=row["canonical_url"],
+                ))
+            markdown = generate_report_with_inferences(
+                report_quotes, report_date, OpenAISectionInference(client, api_key, model),
+            )
+        notice = "> Draft for review. Proposed supersession has no effect until recorded."
+        write_batch_report(output, markdown.replace("\n\n", f"\n\n{notice}\n\n", 1))
+    except (InferenceError, OSError, ValueError) as error:
+        parser.error(f"Could not write the draft report: {error}")
+    for quote in saved:
+        quote["proposal"] = proposals.get(quote["quote_id"])
+
+
+def select_offline_articles(argv: list[str]) -> int:
+    from media_quotes_intelligence.infrastructure.sources.bbc import discover_bbc_article_urls
+    from media_quotes_intelligence.infrastructure.sources.reuters import discover_reuters_article_urls
+    from media_quotes_intelligence.pipeline.article_selection import select_article_reason
+    from media_quotes_intelligence.pipeline.quotes import detect_quote_candidates
+
+    parser = argparse.ArgumentParser(
+        prog="python -m media_quotes_intelligence offline-select",
+        description="Discover and filter articles from saved publisher pages.",
+    )
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--openai-model", help="Assess detected quotes with this model")
+    parser.add_argument("--save-fixture", action="store_true", help="Save relevant quotes")
+    parser.add_argument("--draft-report", type=Path, help="Write a reviewable Markdown draft")
+    parser.add_argument("--report-date", type=date.fromisoformat, help="Draft's UTC report date")
+    args = parser.parse_args(argv)
+    model = args.openai_model.strip() if args.openai_model is not None else ""
+    if args.save_fixture and not model:
+        parser.error("--save-fixture requires relevance assessment with --openai-model.")
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if args.openai_model is not None and (not model or not api_key):
+        parser.error("Provide a model name and set OPENAI_API_KEY to assess relevance.")
+    if args.report_date is not None and args.draft_report is None:
+        parser.error("--report-date requires --draft-report.")
+    report_date = args.report_date or datetime.now(UTC).date()
+    if args.draft_report is not None:
+        if not args.save_fixture:
+            parser.error("--draft-report requires --save-fixture and --openai-model.")
+        if report_date < date.min + timedelta(days=14):
+            parser.error("Report date must allow a full 14-day window.")
+        if args.draft_report.exists() or not args.draft_report.parent.is_dir():
+            parser.error("Choose a new draft report path in an existing directory.")
+    discover = {"bbc": discover_bbc_article_urls, "reuters": discover_reuters_article_urls}
+    base = args.manifest.parent
+    results = []
+    selected = []
+    try:
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
+        if not isinstance(manifest, list) or not manifest:
+            raise ValueError("Expected a nonempty list of saved publisher listings.")
+        for entry in manifest:
+            source = entry["source"]
+            if source not in discover or not isinstance(entry["articles"], dict):
+                raise ValueError("Each listing needs a supported source and an article path map.")
+            listing = (base / entry["listing"]).read_text(encoding="utf-8-sig")
+            for url in discover[source](listing):
+                path = entry["articles"].get(url)
+                if path is None:
+                    results.append({"source": source, "url": url, "status": "unavailable"})
+                    continue
+                raw_html, retrieved_at, article = _read_local_article(parser, base / path, source)
+                reason = select_article_reason(article.headline, article.paragraphs)
+                result = {
+                    "source": source, "url": url, "headline": article.headline,
+                    "status": "selected" if reason else "excluded",
+                    "reason": reason or "no_matching_topic_terms",
+                    "quotes": [
+                        asdict(quote) for quote in detect_quote_candidates(article.paragraphs)
+                    ] if reason and not model else [],
+                }
+                results.append(result)
+                if reason and model:
+                    selected.append((result, raw_html, retrieved_at, article))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.error(f"Could not process saved listings: {error}")
+    if model:
+        review_offline_selection(parser, selected, model, api_key, args.save_fixture)
+    if args.draft_report is not None:
+        write_selection_draft(parser, results, model, api_key, report_date, args.draft_report)
+    print(json.dumps(results, indent=2))
+    return 0
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:1] == ["quote-history"]:
@@ -521,12 +712,14 @@ def main() -> int:
         return run_offline_batch(argv[1:])
     if argv[:1] == ["offline-daily"]:
         return run_offline_daily(argv[1:])
+    if argv[:1] == ["offline-select"]:
+        return select_offline_articles(argv[1:])
 
     parser = argparse.ArgumentParser(
         description="Verify a candidate quote against a local article HTML file.",
         epilog=(
             "Commands: quote-history, quote-decision, quote-propose, quote-report, "
-            "quote-scan, offline-run, offline-daily. "
+            "quote-scan, offline-run, offline-daily, offline-select. "
             "Use --help after a command."
         ),
     )

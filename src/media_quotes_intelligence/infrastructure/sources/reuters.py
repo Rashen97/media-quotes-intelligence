@@ -1,7 +1,32 @@
+import re
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+
+REUTERS_ORIGIN = "https://www.reuters.com"
+REUTERS_ARTICLE_PATH = re.compile(r"/(?:[a-z0-9-]+/)+[a-z0-9-]+-\d{4}-\d{2}-\d{2}/?")
+
+
+def discover_reuters_article_urls(html: str) -> list[str]:
+    """Find dated Reuters-style article links in saved listing HTML."""
+    urls: dict[str, None] = {}
+    for anchor in BeautifulSoup(html, "html.parser").select("a[href]"):
+        href = anchor.get("href")
+        if not isinstance(href, str):
+            continue
+        try:
+            link = urlsplit(urljoin(f"{REUTERS_ORIGIN}/", href))
+        except ValueError:
+            continue
+        if (
+            link.scheme in {"http", "https"}
+            and link.netloc.lower() in {"reuters.com", "www.reuters.com"}
+            and REUTERS_ARTICLE_PATH.fullmatch(link.path)
+        ):
+            urls[f"{REUTERS_ORIGIN}{link.path.rstrip('/')}/"] = None
+    return list(urls)
 
 
 class ReutersArticleParseError(ValueError):
